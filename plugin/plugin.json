@@ -1,0 +1,17 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "quota-dashboard",
+  "displayName": "Quota Dashboard",
+  "version": "1.0.0",
+  "description": "Read-only multi-account quota snapshot dashboard for Antigravity Desktop and CLI with statusLine collector and manual entry.",
+  "logo": "assets/logo.svg",
+  "homepage": "https://zhumj1231.github.io/antigravity-quota-dashboard/",
+  "repository": "https://github.com/zhumj1231/antigravity-quota-dashboard",
+  "license": "MIT",
+  "keywords": ["quota", "usage", "monitor", "dashboard", "multi-account"],
+  "suggestedPrompts": [
+    "打开 Quota Dashboard 面板查看当前多账号额度快照",
+    "配置官方 CLI statusLine 自动采集当前登录账号的额度快照",
+    "使用模拟模式检查 0%、低额度、过期和部分更新场景的展示效果"
+  ]
+}

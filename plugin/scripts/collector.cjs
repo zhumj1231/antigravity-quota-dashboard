@@ -1,0 +1,348 @@
+#!/usr/bin/env node
+var __create = Object.create;
+var __defProp = Object.defineProperty;
+var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
+var __getOwnPropNames = Object.getOwnPropertyNames;
+var __getProtoOf = Object.getPrototypeOf;
+var __hasOwnProp = Object.prototype.hasOwnProperty;
+var __copyProps = (to, from, except, desc) => {
+  if (from && typeof from === "object" || typeof from === "function") {
+    for (let key of __getOwnPropNames(from))
+      if (!__hasOwnProp.call(to, key) && key !== except)
+        __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
+  }
+  return to;
+};
+var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__getProtoOf(mod)) : {}, __copyProps(
+  // If the importer is in node compatibility mode or this is not an ESM
+  // file that has been converted to a CommonJS file using a Babel-
+  // compatible transform (i.e. "__esModule" has not been set), then set
+  // "default" to the CommonJS "module.exports" for node compatibility.
+  isNodeMode || !mod || !mod.__esModule ? __defProp(target, "default", { value: mod, enumerable: true }) : target,
+  mod
+));
+
+// src/collector.mjs
+var import_node_fs2 = __toESM(require("node:fs"), 1);
+
+// src/core/storage.mjs
+var import_node_fs = __toESM(require("node:fs"), 1);
+var import_node_os = __toESM(require("node:os"), 1);
+var import_node_path = __toESM(require("node:path"), 1);
+
+// src/core/quota-model.mjs
+function classifyBucketId(rawKey) {
+  if (!rawKey || typeof rawKey !== "string") return null;
+  const norm = rawKey.trim().toLowerCase().replace(/[\s_]+/g, "-");
+  const is5h = /(^|-)5h($|-)|5-?hour|five-?hour|short/.test(norm);
+  const isWeekly = /weekly|week|7d/.test(norm);
+  const isGemini = /gemini/.test(norm);
+  const isClaudeOrGpt = /claude|gpt|anthropic|openai|partner|third-?party/.test(norm);
+  if (isGemini && is5h) return "gemini_5h";
+  if (isGemini && isWeekly) return "gemini_weekly";
+  if (isClaudeOrGpt && is5h) return "claude_gpt_5h";
+  if (isClaudeOrGpt && isWeekly) return "claude_gpt_weekly";
+  if (["gemini_5h", "gemini_weekly", "claude_gpt_5h", "claude_gpt_weekly"].includes(rawKey)) {
+    return rawKey;
+  }
+  return `extra:${rawKey.trim()}`;
+}
+function normalizeBucketEntry(raw, observedAtIso, source) {
+  if (!raw || typeof raw !== "object") return null;
+  let remainingFraction = null;
+  if (typeof raw.remaining_fraction === "number" && Number.isFinite(raw.remaining_fraction)) {
+    remainingFraction = Math.max(0, Math.min(1, raw.remaining_fraction));
+  } else if (typeof raw.remainingFraction === "number" && Number.isFinite(raw.remainingFraction)) {
+    remainingFraction = Math.max(0, Math.min(1, raw.remainingFraction));
+  } else if (typeof raw.remaining_percentage === "number" && Number.isFinite(raw.remaining_percentage)) {
+    remainingFraction = Math.max(0, Math.min(1, raw.remaining_percentage / 100));
+  } else if (typeof raw.remainingPercentage === "number" && Number.isFinite(raw.remainingPercentage)) {
+    remainingFraction = Math.max(0, Math.min(1, raw.remainingPercentage / 100));
+  } else if (typeof raw.remainingPercent === "number" && Number.isFinite(raw.remainingPercent)) {
+    remainingFraction = Math.max(0, Math.min(1, raw.remainingPercent / 100));
+  }
+  let remainingAmount = null;
+  if (typeof raw.remaining_amount === "number" && Number.isFinite(raw.remaining_amount)) {
+    remainingAmount = raw.remaining_amount;
+  } else if (typeof raw.remainingAmount === "number" && Number.isFinite(raw.remainingAmount)) {
+    remainingAmount = raw.remainingAmount;
+  }
+  let resetTime = null;
+  const rawResetTime = raw.reset_time ?? raw.resetTime ?? raw.resets_at ?? raw.resetsAt;
+  if (typeof rawResetTime === "string" && rawResetTime.trim()) {
+    const parsed = Date.parse(rawResetTime.trim());
+    if (Number.isFinite(parsed)) {
+      resetTime = new Date(parsed).toISOString();
+    }
+  } else if (typeof raw.reset_in_seconds === "number" && Number.isFinite(raw.reset_in_seconds) && raw.reset_in_seconds >= 0) {
+    const baseMs = Date.parse(observedAtIso) || Date.now();
+    resetTime = new Date(baseMs + raw.reset_in_seconds * 1e3).toISOString();
+  } else if (typeof raw.resetInSeconds === "number" && Number.isFinite(raw.resetInSeconds) && raw.resetInSeconds >= 0) {
+    const baseMs = Date.parse(observedAtIso) || Date.now();
+    resetTime = new Date(baseMs + raw.resetInSeconds * 1e3).toISOString();
+  }
+  const disabled = Boolean(raw.disabled);
+  if (remainingFraction === null && remainingAmount === null && !disabled && !resetTime) {
+    return null;
+  }
+  return {
+    remainingFraction,
+    remainingAmount,
+    resetTime,
+    disabled,
+    observedAt: observedAtIso,
+    source: source || "statusline"
+  };
+}
+function extractSanitizedObservation(payload, defaultSource = "statusline", nowIso = (/* @__PURE__ */ new Date()).toISOString()) {
+  if (!payload || typeof payload !== "object") {
+    throw new Error("\u8F93\u5165\u4E0D\u662F\u6709\u6548\u7684 JSON \u5BF9\u8C61");
+  }
+  const email = typeof payload.email === "string" && payload.email.trim() ? payload.email.trim().toLowerCase() : typeof payload.account?.email === "string" ? payload.account.email.trim().toLowerCase() : null;
+  const planTier = typeof payload.plan_tier === "string" && payload.plan_tier.trim() ? payload.plan_tier.trim() : typeof payload.planTier === "string" && payload.planTier.trim() ? payload.planTier.trim() : null;
+  const observedAt = typeof payload.observedAt === "string" && Number.isFinite(Date.parse(payload.observedAt)) ? new Date(Date.parse(payload.observedAt)).toISOString() : nowIso;
+  const buckets = {};
+  const extraBuckets = {};
+  if (payload.quota && typeof payload.quota === "object" && !Array.isArray(payload.quota)) {
+    for (const [rawKey, rawVal] of Object.entries(payload.quota)) {
+      const normalized = normalizeBucketEntry(rawVal, observedAt, defaultSource);
+      if (!normalized) continue;
+      const mapped = classifyBucketId(rawKey);
+      if (!mapped) continue;
+      if (mapped.startsWith("extra:")) {
+        extraBuckets[rawKey.trim()] = normalized;
+      } else {
+        buckets[mapped] = normalized;
+      }
+    }
+  }
+  const listCandidate = Array.isArray(payload.limits) ? payload.limits : Array.isArray(payload.quotas) ? payload.quotas : Array.isArray(payload.buckets) ? payload.buckets : null;
+  if (listCandidate) {
+    for (const item of listCandidate) {
+      if (!item || typeof item !== "object") continue;
+      const rawKey = item.id || item.bucket || item.model_group || item.modelGroup || item.group || item.name;
+      const windowHint = item.limit_type || item.limitType || item.window || item.period || "";
+      const combinedKey = windowHint && rawKey && !String(rawKey).toLowerCase().includes(String(windowHint).toLowerCase()) ? `${rawKey}-${windowHint}` : String(rawKey || "");
+      const normalized = normalizeBucketEntry(item, observedAt, defaultSource);
+      if (!normalized || !combinedKey) continue;
+      const mapped = classifyBucketId(combinedKey);
+      if (!mapped) continue;
+      if (mapped.startsWith("extra:")) {
+        extraBuckets[combinedKey.trim()] = normalized;
+      } else {
+        buckets[mapped] = normalized;
+      }
+    }
+  }
+  return {
+    email,
+    planTier,
+    observedAt,
+    source: defaultSource,
+    buckets,
+    extraBuckets
+  };
+}
+function createInitialStore() {
+  return {
+    schemaVersion: 1,
+    activeEmail: null,
+    lastSyncAttemptAt: null,
+    lastSyncStatus: null,
+    lastSyncMessage: null,
+    accounts: [
+      createEmptyAccount({ id: "acct-1", alias: "\u8D26\u53F7 #1\uFF08\u4E3B\u529B Pro\uFF09", planTier: "Pro" }),
+      createEmptyAccount({ id: "acct-2", alias: "\u8D26\u53F7 #2\uFF08\u5907\u7528 Pro\uFF09", planTier: "Pro" }),
+      createEmptyAccount({ id: "acct-3", alias: "\u8D26\u53F7 #3\uFF08\u6269\u5C55 Pro\uFF09", planTier: "Pro" })
+    ]
+  };
+}
+function createEmptyAccount({ id, alias, email = null, planTier = null } = {}) {
+  return {
+    id: id || `acct-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+    alias: alias || "\u672A\u547D\u540D\u8D26\u53F7",
+    email: email ? email.trim().toLowerCase() : null,
+    planTier: planTier || null,
+    lastObservedAt: null,
+    lastSource: null,
+    buckets: {
+      gemini_5h: null,
+      gemini_weekly: null,
+      claude_gpt_5h: null,
+      claude_gpt_weekly: null
+    },
+    extraBuckets: {}
+  };
+}
+function mergeObservationIntoStore(store, observation) {
+  const next = structuredClone(store && Array.isArray(store.accounts) ? store : createInitialStore());
+  const normEmail = observation.email ? observation.email.trim().toLowerCase() : null;
+  let target = null;
+  if (normEmail) {
+    target = next.accounts.find((a) => a.email && a.email.toLowerCase() === normEmail);
+    if (!target) {
+      target = next.accounts.find((a) => !a.email && !a.lastObservedAt);
+      if (target) {
+        target.email = normEmail;
+      } else {
+        target = createEmptyAccount({
+          alias: `\u8D26\u53F7 #${next.accounts.length + 1}`,
+          email: normEmail,
+          planTier: observation.planTier
+        });
+        next.accounts.push(target);
+      }
+    }
+  } else if (observation.accountId) {
+    target = next.accounts.find((a) => a.id === observation.accountId);
+  }
+  if (!target) {
+    throw new Error("\u89C2\u6D4B\u6570\u636E\u7F3A\u5C11\u8D26\u53F7\u90AE\u7BB1\u6216 ID\uFF0C\u65E0\u6CD5\u5339\u914D\u76EE\u6807\u8D26\u53F7");
+  }
+  if (observation.planTier) {
+    target.planTier = observation.planTier;
+  }
+  let updatedCount = 0;
+  if (observation.buckets && typeof observation.buckets === "object") {
+    for (const [key, val] of Object.entries(observation.buckets)) {
+      if (!val) continue;
+      const existing = target.buckets[key];
+      target.buckets[key] = {
+        remainingFraction: val.remainingFraction !== null ? val.remainingFraction : existing?.remainingFraction ?? null,
+        remainingAmount: val.remainingAmount !== null ? val.remainingAmount : existing?.remainingAmount ?? null,
+        resetTime: val.resetTime !== null ? val.resetTime : existing?.resetTime ?? null,
+        disabled: val.disabled,
+        observedAt: val.observedAt || observation.observedAt,
+        source: val.source || observation.source
+      };
+      updatedCount++;
+    }
+  }
+  if (observation.extraBuckets && typeof observation.extraBuckets === "object") {
+    target.extraBuckets = target.extraBuckets || {};
+    for (const [key, val] of Object.entries(observation.extraBuckets)) {
+      if (!val) continue;
+      const existing = target.extraBuckets[key];
+      target.extraBuckets[key] = {
+        remainingFraction: val.remainingFraction !== null ? val.remainingFraction : existing?.remainingFraction ?? null,
+        remainingAmount: val.remainingAmount !== null ? val.remainingAmount : existing?.remainingAmount ?? null,
+        resetTime: val.resetTime !== null ? val.resetTime : existing?.resetTime ?? null,
+        disabled: val.disabled,
+        observedAt: val.observedAt || observation.observedAt,
+        source: val.source || observation.source
+      };
+      updatedCount++;
+    }
+  }
+  if (updatedCount > 0 || observation.observedAt) {
+    target.lastObservedAt = observation.observedAt;
+    target.lastSource = observation.source;
+  }
+  if (normEmail && (observation.source === "statusline" || observation.source === "cli_usage")) {
+    next.activeEmail = normEmail;
+  }
+  return { store: next, account: target, updatedCount };
+}
+
+// src/core/storage.mjs
+function resolveDataDir(explicitDir) {
+  if (explicitDir && explicitDir.trim()) return import_node_path.default.resolve(explicitDir.trim());
+  if (process.env.PLUGIN_DATA && process.env.PLUGIN_DATA.trim()) {
+    return import_node_path.default.resolve(process.env.PLUGIN_DATA.trim());
+  }
+  return import_node_path.default.join(import_node_os.default.homedir(), ".gemini", "antigravity", "plugin_data", "quota-dashboard");
+}
+function getStorePath(dataDir) {
+  return import_node_path.default.join(resolveDataDir(dataDir), "quota-store.json");
+}
+function ensureDir(dirPath) {
+  import_node_fs.default.mkdirSync(dirPath, { recursive: true });
+}
+function readStore(dataDir) {
+  const filePath = getStorePath(dataDir);
+  if (!import_node_fs.default.existsSync(filePath)) {
+    return createInitialStore();
+  }
+  const raw = import_node_fs.default.readFileSync(filePath, "utf8");
+  if (!raw.trim()) {
+    return createInitialStore();
+  }
+  try {
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || !Array.isArray(parsed.accounts)) {
+      throw new Error("Invalid store structure");
+    }
+    return parsed;
+  } catch (err) {
+    const backupPath = `${filePath}.corrupt.${Date.now()}.bak`;
+    try {
+      import_node_fs.default.copyFileSync(filePath, backupPath);
+    } catch {
+    }
+    return {
+      ...createInitialStore(),
+      lastSyncStatus: "warning",
+      lastSyncMessage: `\u672C\u5730\u5B58\u50A8\u635F\u574F\u5DF2\u5907\u4EFD\u81F3 ${import_node_path.default.basename(backupPath)}\uFF0C\u5DF2\u91CD\u65B0\u521D\u59CB\u5316`
+    };
+  }
+}
+function writeStore(dataDir, store) {
+  const resolvedDir = resolveDataDir(dataDir);
+  ensureDir(resolvedDir);
+  const filePath = import_node_path.default.join(resolvedDir, "quota-store.json");
+  const cleanStore = {
+    ...store,
+    isSimulation: false,
+    // Never persist simulation flag
+    schemaVersion: 1
+  };
+  const tmpPath = `${filePath}.tmp.${process.pid}.${Date.now()}`;
+  import_node_fs.default.writeFileSync(tmpPath, JSON.stringify(cleanStore, null, 2), "utf8");
+  import_node_fs.default.renameSync(tmpPath, filePath);
+  return filePath;
+}
+function recordObservation(dataDir, rawPayload, source = "statusline") {
+  const observation = extractSanitizedObservation(rawPayload, source);
+  const current = readStore(dataDir);
+  const { store, account, updatedCount } = mergeObservationIntoStore(current, observation);
+  store.lastSyncAttemptAt = observation.observedAt;
+  store.lastSyncStatus = source === "cli_usage" ? "synced" : "observed";
+  store.lastSyncMessage = source === "cli_usage" ? `\u5DF2\u901A\u8FC7\u5B98\u65B9 CLI /usage \u540C\u6B65 ${account.alias || "\u5F53\u524D\u8D26\u53F7"}\uFF08\u66F4\u65B0 ${updatedCount} \u9879\uFF09` : `\u5DF2\u8BB0\u5F55 ${source} \u5FEB\u7167\uFF08\u66F4\u65B0 ${updatedCount} \u9879\uFF09`;
+  writeStore(dataDir, store);
+  return { store, account, updatedCount };
+}
+
+// src/collector.mjs
+function parseArgs(argv) {
+  let dataDir = null;
+  for (let i = 0; i < argv.length; i++) {
+    if (argv[i] === "--data-dir" && argv[i + 1]) {
+      dataDir = argv[i + 1];
+      i++;
+    } else if (argv[i].startsWith("--data-dir=")) {
+      dataDir = argv[i].slice("--data-dir=".length);
+    }
+  }
+  return { dataDir };
+}
+async function main() {
+  const { dataDir } = parseArgs(process.argv.slice(2));
+  let stdinText = "";
+  try {
+    stdinText = import_node_fs2.default.readFileSync(0, "utf8");
+  } catch {
+    process.exit(0);
+  }
+  if (!stdinText || !stdinText.trim()) {
+    process.exit(0);
+  }
+  try {
+    const payload = JSON.parse(stdinText);
+    if (payload && typeof payload === "object" && (payload.email || payload.quota)) {
+      recordObservation(dataDir, payload, "statusline");
+    }
+  } catch {
+  }
+  process.exit(0);
+}
+main();
