@@ -152,7 +152,7 @@ export function createDashboardController(rootEl, adapter) {
       const acct = m.id ? store.accounts.find((a) => a.id === m.id) : null;
       return `
         <div class="qd-modal-backdrop" data-action="close-modal">
-          <div class="qd-modal" onclick="event.stopPropagation()">
+          <div class="qd-modal">
             <div class="qd-modal-head">
               <h3 class="qd-modal-title">${acct ? '编辑账号信息' : '添加账号卡片'}</h3>
               <button class="qd-btn qd-btn-sm" data-action="close-modal">关闭</button>
@@ -188,7 +188,7 @@ export function createDashboardController(rootEl, adapter) {
       if (!acct) return '';
       return `
         <div class="qd-modal-backdrop" data-action="close-modal">
-          <div class="qd-modal" onclick="event.stopPropagation()">
+          <div class="qd-modal">
             <div class="qd-modal-head">
               <h3 class="qd-modal-title">手动更新额度 · ${esc(acct.alias)}</h3>
               <button class="qd-btn qd-btn-sm" data-action="close-modal">关闭</button>
@@ -232,7 +232,7 @@ export function createDashboardController(rootEl, adapter) {
     if (m.kind === 'import') {
       return `
         <div class="qd-modal-backdrop" data-action="close-modal">
-          <div class="qd-modal" onclick="event.stopPropagation()">
+          <div class="qd-modal">
             <div class="qd-modal-head">
               <h3 class="qd-modal-title">导入官方 JSON 快照 / 备份</h3>
               <button class="qd-btn qd-btn-sm" data-action="close-modal">关闭</button>
@@ -272,7 +272,7 @@ export function createDashboardController(rootEl, adapter) {
         .join('、');
       return `
         <div class="qd-modal-backdrop" data-action="close-modal">
-          <div class="qd-modal" onclick="event.stopPropagation()">
+          <div class="qd-modal">
             <div class="qd-modal-head">
               <h3 class="qd-modal-title">OneDrive / 同步文件夹多机互通</h3>
               <button class="qd-btn qd-btn-sm" data-action="close-modal">关闭</button>
@@ -323,7 +323,7 @@ export function createDashboardController(rootEl, adapter) {
       const jsonOut = JSON.stringify(sanitized, null, 2);
       return `
         <div class="qd-modal-backdrop" data-action="close-modal">
-          <div class="qd-modal" onclick="event.stopPropagation()">
+          <div class="qd-modal">
             <div class="qd-modal-head">
               <h3 class="qd-modal-title">导出本地额度快照</h3>
               <button class="qd-btn qd-btn-sm" data-action="close-modal">关闭</button>
@@ -348,7 +348,7 @@ export function createDashboardController(rootEl, adapter) {
       const snippet = `node "${state.collectorPath || 'collector.cjs'}" --data-dir "${state.storePath ? state.storePath.replace(/[\\/][^\\/]+$/, '') : ''}"`;
       return `
         <div class="qd-modal-backdrop" data-action="close-modal">
-          <div class="qd-modal" onclick="event.stopPropagation()">
+          <div class="qd-modal">
             <div class="qd-modal-head">
               <h3 class="qd-modal-title">官方 CLI statusLine 自动快照采集</h3>
               <button class="qd-btn qd-btn-sm" data-action="close-modal">关闭</button>
@@ -776,6 +776,13 @@ export function createDashboardController(rootEl, adapter) {
       }
     }, 30000);
   }
+
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && state.modal) {
+      state.modal = null;
+      render();
+    }
+  });
 
   startTicker();
 
