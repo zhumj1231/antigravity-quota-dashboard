@@ -26,11 +26,24 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
 var import_node_fs2 = __toESM(require("node:fs"), 1);
 
 // src/core/storage.mjs
+var import_node_crypto = __toESM(require("node:crypto"), 1);
 var import_node_fs = __toESM(require("node:fs"), 1);
 var import_node_os = __toESM(require("node:os"), 1);
 var import_node_path = __toESM(require("node:path"), 1);
 
 // src/core/quota-model.mjs
+function maskEmail(email) {
+  if (!email || typeof email !== "string") return "\u672A\u7ED1\u5B9A\u90AE\u7BB1";
+  const trimmed = email.trim();
+  const atIdx = trimmed.indexOf("@");
+  if (atIdx <= 0) return "***";
+  const local = trimmed.slice(0, atIdx);
+  const domain = trimmed.slice(atIdx + 1);
+  if (local.length <= 1) return `*@${domain}`;
+  if (local.length === 2) return `${local[0]}*@${domain}`;
+  if (local.length <= 4) return `${local.slice(0, 2)}***@${domain}`;
+  return `${local.slice(0, 2)}***${local.slice(-1)}@${domain}`;
+}
 function classifyBucketId(rawKey) {
   if (!rawKey || typeof rawKey !== "string") return null;
   const norm = rawKey.trim().toLowerCase().replace(/[\s_]+/g, "-");
@@ -286,7 +299,7 @@ function readStore(dataDir) {
     };
   }
 }
-function writeStore(dataDir, store) {
+function writeStore(dataDir, store, options = {}) {
   const resolvedDir = resolveDataDir(dataDir);
   ensureDir(resolvedDir);
   const filePath = import_node_path.default.join(resolvedDir, "quota-store.json");
@@ -299,7 +312,76 @@ function writeStore(dataDir, store) {
   const tmpPath = `${filePath}.tmp.${process.pid}.${Date.now()}`;
   import_node_fs.default.writeFileSync(tmpPath, JSON.stringify(cleanStore, null, 2), "utf8");
   import_node_fs.default.renameSync(tmpPath, filePath);
+  if (!options.skipSyncExport) {
+    try {
+      exportDeviceSnapshotToSyncDir(dataDir, cleanStore);
+    } catch {
+    }
+  }
   return filePath;
+}
+function hashEmail(email) {
+  if (!email || typeof email !== "string") return null;
+  const norm = email.trim().toLowerCase();
+  if (!norm || norm.includes("*")) return null;
+  return import_node_crypto.default.createHash("sha256").update(norm).digest("hex").slice(0, 24);
+}
+function sanitizeDeviceId(raw) {
+  const cleaned = String(raw || import_node_os.default.hostname() || "device").trim().toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "");
+  return cleaned || "device";
+}
+function getSyncConfigPath(dataDir) {
+  return import_node_path.default.join(resolveDataDir(dataDir), "sync-config.json");
+}
+function readSyncConfig(dataDir) {
+  const cfgPath = getSyncConfigPath(dataDir);
+  const defaultCfg = {
+    syncDir: null,
+    deviceId: sanitizeDeviceId(import_node_os.default.hostname()),
+    deviceName: import_node_os.default.hostname() || "\u672C\u673A",
+    maskEmailInSync: true
+  };
+  if (!import_node_fs.default.existsSync(cfgPath)) return defaultCfg;
+  try {
+    const parsed = JSON.parse(import_node_fs.default.readFileSync(cfgPath, "utf8"));
+    return {
+      syncDir: typeof parsed.syncDir === "string" && parsed.syncDir.trim() ? parsed.syncDir.trim() : null,
+      deviceId: sanitizeDeviceId(parsed.deviceId || parsed.deviceName || import_node_os.default.hostname()),
+      deviceName: typeof parsed.deviceName === "string" && parsed.deviceName.trim() ? parsed.deviceName.trim() : import_node_os.default.hostname() || "\u672C\u673A",
+      maskEmailInSync: parsed.maskEmailInSync !== false
+    };
+  } catch {
+    return defaultCfg;
+  }
+}
+function exportDeviceSnapshotToSyncDir(dataDir, store) {
+  const cfg = readSyncConfig(dataDir);
+  if (!cfg.syncDir) return null;
+  ensureDir(cfg.syncDir);
+  const fileName = `snapshot-${cfg.deviceId}.json`;
+  const outPath = import_node_path.default.join(cfg.syncDir, fileName);
+  const payload = {
+    schemaVersion: 1,
+    deviceId: cfg.deviceId,
+    deviceName: cfg.deviceName,
+    updatedAt: (/* @__PURE__ */ new Date()).toISOString(),
+    accounts: (store.accounts || []).map((a) => ({
+      id: a.id,
+      alias: a.alias,
+      email: a.email ? cfg.maskEmailInSync ? maskEmail(a.email) : a.email : null,
+      emailHash: a.emailHash || hashEmail(a.email),
+      planTier: a.planTier || null,
+      lastObservedAt: a.lastObservedAt || null,
+      lastSource: a.lastSource || null,
+      lastDevice: a.lastDevice || cfg.deviceName,
+      buckets: a.buckets || {},
+      extraBuckets: a.extraBuckets || {}
+    }))
+  };
+  const tmpPath = `${outPath}.tmp.${process.pid}.${Date.now()}`;
+  import_node_fs.default.writeFileSync(tmpPath, JSON.stringify(payload, null, 2), "utf8");
+  import_node_fs.default.renameSync(tmpPath, outPath);
+  return outPath;
 }
 function recordObservation(dataDir, rawPayload, source = "statusline") {
   const observation = extractSanitizedObservation(rawPayload, source);

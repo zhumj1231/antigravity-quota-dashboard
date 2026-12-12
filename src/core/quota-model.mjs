@@ -435,6 +435,143 @@ export function importAnySnapshotIntoStore(store, parsed, targetAccountId = null
   return { store: res.store, message: res.store.lastSyncMessage };
 }
 
+function parseTs(isoStr) {
+  if (!isoStr || typeof isoStr !== 'string') return 0;
+  const ms = Date.parse(isoStr);
+  return Number.isFinite(ms) ? ms : 0;
+}
+
+function isMaskedEmail(email) {
+  return typeof email === 'string' && email.includes('*');
+}
+
+/**
+ * Merge a remote device's sanitized snapshot into the local store strictly by
+ * newest per-bucket observedAt timestamp (conflict-free multi-PC sync).
+ */
+export function mergeDeviceSnapshotIntoStore(localStore, remoteSnapshot, emailHashFn = null) {
+  const next = structuredClone(
+    localStore && Array.isArray(localStore.accounts) ? localStore : createInitialStore(),
+  );
+  if (!remoteSnapshot || typeof remoteSnapshot !== 'object' || !Array.isArray(remoteSnapshot.accounts)) {
+    return { store: next, mergedBuckets: 0, matchedAccounts: 0 };
+  }
+
+  const remoteDevice = remoteSnapshot.deviceName || remoteSnapshot.deviceId || '其他设备';
+  let mergedBuckets = 0;
+  let matchedAccounts = 0;
+
+  const hashOf = (email) => {
+    if (!email || isMaskedEmail(email) || !emailHashFn) return null;
+    return emailHashFn(email.trim().toLowerCase());
+  };
+
+  for (const rAcct of remoteSnapshot.accounts) {
+    if (!rAcct || typeof rAcct !== 'object') continue;
+    const rHasAnyBucket =
+      Object.values(rAcct.buckets || {}).some(Boolean) ||
+      Object.values(rAcct.extraBuckets || {}).some(Boolean);
+    if (!rHasAnyBucket && !rAcct.lastObservedAt) continue;
+
+    const rEmailClean =
+      typeof rAcct.email === 'string' && rAcct.email.trim() && !isMaskedEmail(rAcct.email)
+        ? rAcct.email.trim().toLowerCase()
+        : null;
+    const rHash = rAcct.emailHash || (rEmailClean ? hashOf(rEmailClean) : null);
+
+    // Match priority: 1) emailHash  2) plaintext email  3) id  4) alias
+    let target = null;
+    if (rHash) {
+      target = next.accounts.find((a) => {
+        const localHash = a.emailHash || hashOf(a.email);
+        return localHash && localHash === rHash;
+      });
+    }
+    if (!target && rEmailClean) {
+      target = next.accounts.find((a) => a.email && a.email.toLowerCase() === rEmailClean);
+    }
+    if (!target && rAcct.id) {
+      target = next.accounts.find((a) => a.id === rAcct.id);
+    }
+    if (!target && rAcct.alias) {
+      target = next.accounts.find((a) => a.alias && a.alias === rAcct.alias);
+    }
+    if (!target) {
+      // Reuse an unconfigured placeholder slot if available
+      target = next.accounts.find((a) => !a.email && !a.lastObservedAt);
+      if (!target) {
+        target = createEmptyAccount({
+          id: rAcct.id || undefined,
+          alias: rAcct.alias || `账号 #${next.accounts.length + 1}`,
+          email: rEmailClean,
+          planTier: rAcct.planTier || null,
+        });
+        next.accounts.push(target);
+      }
+    }
+
+    if (rEmailClean && !target.email) {
+      target.email = rEmailClean;
+    }
+    if (rHash && !target.emailHash) {
+      target.emailHash = rHash;
+    }
+    if (rAcct.planTier && !target.planTier) {
+      target.planTier = rAcct.planTier;
+    }
+    if (rAcct.alias && (!target.alias || target.alias.startsWith('账号 #')) && !target.lastObservedAt) {
+      target.alias = rAcct.alias;
+    }
+
+    let acctChanged = false;
+
+    const mergeBucketMap = (localMap, remoteMap) => {
+      for (const [key, rBucket] of Object.entries(remoteMap || {})) {
+        if (!rBucket || typeof rBucket !== 'object') continue;
+        const lBucket = localMap[key];
+        const rTs = parseTs(rBucket.observedAt);
+        const lTs = parseTs(lBucket?.observedAt);
+        if (!lBucket || (rTs > 0 && rTs > lTs)) {
+          localMap[key] = {
+            remainingFraction: rBucket.remainingFraction ?? null,
+            remainingAmount: rBucket.remainingAmount ?? null,
+            resetTime: rBucket.resetTime ?? null,
+            disabled: Boolean(rBucket.disabled),
+            observedAt: rBucket.observedAt,
+            source: rBucket.source || 'import',
+            sourceDevice: rBucket.sourceDevice || remoteDevice,
+          };
+          mergedBuckets++;
+          acctChanged = true;
+        }
+      }
+    };
+
+    target.buckets = target.buckets || {
+      gemini_5h: null,
+      gemini_weekly: null,
+      claude_gpt_5h: null,
+      claude_gpt_weekly: null,
+    };
+    target.extraBuckets = target.extraBuckets || {};
+
+    mergeBucketMap(target.buckets, rAcct.buckets);
+    mergeBucketMap(target.extraBuckets, rAcct.extraBuckets);
+
+    const rLastTs = parseTs(rAcct.lastObservedAt);
+    const lLastTs = parseTs(target.lastObservedAt);
+    if (acctChanged && rLastTs >= lLastTs) {
+      target.lastObservedAt = rAcct.lastObservedAt || target.lastObservedAt;
+      target.lastSource = rAcct.lastSource || target.lastSource;
+      target.lastDevice = rAcct.lastDevice || remoteDevice;
+    }
+
+    if (acctChanged) matchedAccounts++;
+  }
+
+  return { store: next, mergedBuckets, matchedAccounts };
+}
+
 /**
  * Evaluate display state for a single quota bucket at current timestamp.
  */

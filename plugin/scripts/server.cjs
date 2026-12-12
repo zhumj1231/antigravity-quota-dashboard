@@ -37009,6 +37009,116 @@ function importAnySnapshotIntoStore(store, parsed, targetAccountId = null, nowIs
   res.store.lastSyncMessage = `\u5DF2\u5BFC\u5165 ${res.account.alias} \u7684\u5FEB\u7167\uFF08\u66F4\u65B0 ${res.updatedCount} \u9879\uFF09`;
   return { store: res.store, message: res.store.lastSyncMessage };
 }
+function parseTs(isoStr) {
+  if (!isoStr || typeof isoStr !== "string") return 0;
+  const ms = Date.parse(isoStr);
+  return Number.isFinite(ms) ? ms : 0;
+}
+function isMaskedEmail(email3) {
+  return typeof email3 === "string" && email3.includes("*");
+}
+function mergeDeviceSnapshotIntoStore(localStore, remoteSnapshot, emailHashFn = null) {
+  const next = structuredClone(
+    localStore && Array.isArray(localStore.accounts) ? localStore : createInitialStore()
+  );
+  if (!remoteSnapshot || typeof remoteSnapshot !== "object" || !Array.isArray(remoteSnapshot.accounts)) {
+    return { store: next, mergedBuckets: 0, matchedAccounts: 0 };
+  }
+  const remoteDevice = remoteSnapshot.deviceName || remoteSnapshot.deviceId || "\u5176\u4ED6\u8BBE\u5907";
+  let mergedBuckets = 0;
+  let matchedAccounts = 0;
+  const hashOf = (email3) => {
+    if (!email3 || isMaskedEmail(email3) || !emailHashFn) return null;
+    return emailHashFn(email3.trim().toLowerCase());
+  };
+  for (const rAcct of remoteSnapshot.accounts) {
+    if (!rAcct || typeof rAcct !== "object") continue;
+    const rHasAnyBucket = Object.values(rAcct.buckets || {}).some(Boolean) || Object.values(rAcct.extraBuckets || {}).some(Boolean);
+    if (!rHasAnyBucket && !rAcct.lastObservedAt) continue;
+    const rEmailClean = typeof rAcct.email === "string" && rAcct.email.trim() && !isMaskedEmail(rAcct.email) ? rAcct.email.trim().toLowerCase() : null;
+    const rHash = rAcct.emailHash || (rEmailClean ? hashOf(rEmailClean) : null);
+    let target = null;
+    if (rHash) {
+      target = next.accounts.find((a) => {
+        const localHash = a.emailHash || hashOf(a.email);
+        return localHash && localHash === rHash;
+      });
+    }
+    if (!target && rEmailClean) {
+      target = next.accounts.find((a) => a.email && a.email.toLowerCase() === rEmailClean);
+    }
+    if (!target && rAcct.id) {
+      target = next.accounts.find((a) => a.id === rAcct.id);
+    }
+    if (!target && rAcct.alias) {
+      target = next.accounts.find((a) => a.alias && a.alias === rAcct.alias);
+    }
+    if (!target) {
+      target = next.accounts.find((a) => !a.email && !a.lastObservedAt);
+      if (!target) {
+        target = createEmptyAccount({
+          id: rAcct.id || void 0,
+          alias: rAcct.alias || `\u8D26\u53F7 #${next.accounts.length + 1}`,
+          email: rEmailClean,
+          planTier: rAcct.planTier || null
+        });
+        next.accounts.push(target);
+      }
+    }
+    if (rEmailClean && !target.email) {
+      target.email = rEmailClean;
+    }
+    if (rHash && !target.emailHash) {
+      target.emailHash = rHash;
+    }
+    if (rAcct.planTier && !target.planTier) {
+      target.planTier = rAcct.planTier;
+    }
+    if (rAcct.alias && (!target.alias || target.alias.startsWith("\u8D26\u53F7 #")) && !target.lastObservedAt) {
+      target.alias = rAcct.alias;
+    }
+    let acctChanged = false;
+    const mergeBucketMap = (localMap, remoteMap) => {
+      for (const [key, rBucket] of Object.entries(remoteMap || {})) {
+        if (!rBucket || typeof rBucket !== "object") continue;
+        const lBucket = localMap[key];
+        const rTs = parseTs(rBucket.observedAt);
+        const lTs = parseTs(lBucket?.observedAt);
+        if (!lBucket || rTs > 0 && rTs > lTs) {
+          localMap[key] = {
+            remainingFraction: rBucket.remainingFraction ?? null,
+            remainingAmount: rBucket.remainingAmount ?? null,
+            resetTime: rBucket.resetTime ?? null,
+            disabled: Boolean(rBucket.disabled),
+            observedAt: rBucket.observedAt,
+            source: rBucket.source || "import",
+            sourceDevice: rBucket.sourceDevice || remoteDevice
+          };
+          mergedBuckets++;
+          acctChanged = true;
+        }
+      }
+    };
+    target.buckets = target.buckets || {
+      gemini_5h: null,
+      gemini_weekly: null,
+      claude_gpt_5h: null,
+      claude_gpt_weekly: null
+    };
+    target.extraBuckets = target.extraBuckets || {};
+    mergeBucketMap(target.buckets, rAcct.buckets);
+    mergeBucketMap(target.extraBuckets, rAcct.extraBuckets);
+    const rLastTs = parseTs(rAcct.lastObservedAt);
+    const lLastTs = parseTs(target.lastObservedAt);
+    if (acctChanged && rLastTs >= lLastTs) {
+      target.lastObservedAt = rAcct.lastObservedAt || target.lastObservedAt;
+      target.lastSource = rAcct.lastSource || target.lastSource;
+      target.lastDevice = rAcct.lastDevice || remoteDevice;
+    }
+    if (acctChanged) matchedAccounts++;
+  }
+  return { store: next, mergedBuckets, matchedAccounts };
+}
 function evaluateBucketDisplay(bucket, nowMs = Date.now()) {
   if (!bucket) {
     return {
@@ -37161,6 +37271,7 @@ function parseResetInput(inputStr, nowMs = Date.now()) {
 }
 
 // src/core/storage.mjs
+var import_node_crypto = __toESM(require("node:crypto"), 1);
 var import_node_fs = __toESM(require("node:fs"), 1);
 var import_node_os = __toESM(require("node:os"), 1);
 var import_node_path = __toESM(require("node:path"), 1);
@@ -37208,7 +37319,7 @@ function readStore(dataDir) {
     };
   }
 }
-function writeStore(dataDir, store) {
+function writeStore(dataDir, store, options = {}) {
   const resolvedDir = resolveDataDir(dataDir);
   ensureDir(resolvedDir);
   const filePath = import_node_path.default.join(resolvedDir, "quota-store.json");
@@ -37221,7 +37332,161 @@ function writeStore(dataDir, store) {
   const tmpPath = `${filePath}.tmp.${process.pid}.${Date.now()}`;
   import_node_fs.default.writeFileSync(tmpPath, JSON.stringify(cleanStore, null, 2), "utf8");
   import_node_fs.default.renameSync(tmpPath, filePath);
+  if (!options.skipSyncExport) {
+    try {
+      exportDeviceSnapshotToSyncDir(dataDir, cleanStore);
+    } catch {
+    }
+  }
   return filePath;
+}
+function hashEmail(email3) {
+  if (!email3 || typeof email3 !== "string") return null;
+  const norm = email3.trim().toLowerCase();
+  if (!norm || norm.includes("*")) return null;
+  return import_node_crypto.default.createHash("sha256").update(norm).digest("hex").slice(0, 24);
+}
+function sanitizeDeviceId(raw) {
+  const cleaned = String(raw || import_node_os.default.hostname() || "device").trim().toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "");
+  return cleaned || "device";
+}
+function detectSuggestedOneDriveDir() {
+  const base = process.env.OneDrive || process.env.OneDriveConsumer || process.env.OneDriveCommercial || import_node_path.default.join(import_node_os.default.homedir(), "OneDrive");
+  if (base && import_node_fs.default.existsSync(base)) {
+    return import_node_path.default.join(base, "agy-quota-sync");
+  }
+  return null;
+}
+function getSyncConfigPath(dataDir) {
+  return import_node_path.default.join(resolveDataDir(dataDir), "sync-config.json");
+}
+function readSyncConfig(dataDir) {
+  const cfgPath = getSyncConfigPath(dataDir);
+  const defaultCfg = {
+    syncDir: null,
+    deviceId: sanitizeDeviceId(import_node_os.default.hostname()),
+    deviceName: import_node_os.default.hostname() || "\u672C\u673A",
+    maskEmailInSync: true
+  };
+  if (!import_node_fs.default.existsSync(cfgPath)) return defaultCfg;
+  try {
+    const parsed = JSON.parse(import_node_fs.default.readFileSync(cfgPath, "utf8"));
+    return {
+      syncDir: typeof parsed.syncDir === "string" && parsed.syncDir.trim() ? parsed.syncDir.trim() : null,
+      deviceId: sanitizeDeviceId(parsed.deviceId || parsed.deviceName || import_node_os.default.hostname()),
+      deviceName: typeof parsed.deviceName === "string" && parsed.deviceName.trim() ? parsed.deviceName.trim() : import_node_os.default.hostname() || "\u672C\u673A",
+      maskEmailInSync: parsed.maskEmailInSync !== false
+    };
+  } catch {
+    return defaultCfg;
+  }
+}
+function writeSyncConfig(dataDir, patch) {
+  const resolvedDir = resolveDataDir(dataDir);
+  ensureDir(resolvedDir);
+  const current = readSyncConfig(dataDir);
+  const nextDeviceName = patch.deviceName !== void 0 && String(patch.deviceName).trim() ? String(patch.deviceName).trim() : current.deviceName;
+  const next = {
+    syncDir: patch.syncDir === null || patch.syncDir === "" ? null : patch.syncDir !== void 0 ? import_node_path.default.resolve(String(patch.syncDir).trim()) : current.syncDir,
+    deviceName: nextDeviceName,
+    deviceId: sanitizeDeviceId(patch.deviceId || nextDeviceName || current.deviceId),
+    maskEmailInSync: patch.maskEmailInSync !== void 0 ? Boolean(patch.maskEmailInSync) : current.maskEmailInSync
+  };
+  const cfgPath = getSyncConfigPath(dataDir);
+  const tmpPath = `${cfgPath}.tmp.${process.pid}`;
+  import_node_fs.default.writeFileSync(tmpPath, JSON.stringify(next, null, 2), "utf8");
+  import_node_fs.default.renameSync(tmpPath, cfgPath);
+  return next;
+}
+function exportDeviceSnapshotToSyncDir(dataDir, store) {
+  const cfg = readSyncConfig(dataDir);
+  if (!cfg.syncDir) return null;
+  ensureDir(cfg.syncDir);
+  const fileName = `snapshot-${cfg.deviceId}.json`;
+  const outPath = import_node_path.default.join(cfg.syncDir, fileName);
+  const payload = {
+    schemaVersion: 1,
+    deviceId: cfg.deviceId,
+    deviceName: cfg.deviceName,
+    updatedAt: (/* @__PURE__ */ new Date()).toISOString(),
+    accounts: (store.accounts || []).map((a) => ({
+      id: a.id,
+      alias: a.alias,
+      email: a.email ? cfg.maskEmailInSync ? maskEmail(a.email) : a.email : null,
+      emailHash: a.emailHash || hashEmail(a.email),
+      planTier: a.planTier || null,
+      lastObservedAt: a.lastObservedAt || null,
+      lastSource: a.lastSource || null,
+      lastDevice: a.lastDevice || cfg.deviceName,
+      buckets: a.buckets || {},
+      extraBuckets: a.extraBuckets || {}
+    }))
+  };
+  const tmpPath = `${outPath}.tmp.${process.pid}.${Date.now()}`;
+  import_node_fs.default.writeFileSync(tmpPath, JSON.stringify(payload, null, 2), "utf8");
+  import_node_fs.default.renameSync(tmpPath, outPath);
+  return outPath;
+}
+function pullFromSyncDir(dataDir, currentStore = null) {
+  const cfg = readSyncConfig(dataDir);
+  const baseStore = currentStore || readStore(dataDir);
+  if (!cfg.syncDir) {
+    return {
+      store: baseStore,
+      syncSummary: { enabled: false, peerFiles: 0, mergedBuckets: 0, devices: [] }
+    };
+  }
+  if (!import_node_fs.default.existsSync(cfg.syncDir)) {
+    return {
+      store: baseStore,
+      syncSummary: {
+        enabled: true,
+        error: `\u540C\u6B65\u76EE\u5F55\u4E0D\u5B58\u5728\uFF1A${cfg.syncDir}`,
+        peerFiles: 0,
+        mergedBuckets: 0,
+        devices: []
+      }
+    };
+  }
+  let mergedStore = baseStore;
+  let totalMergedBuckets = 0;
+  let peerFiles = 0;
+  const devices = [];
+  const selfFile = `snapshot-${cfg.deviceId}.json`;
+  const entries = import_node_fs.default.readdirSync(cfg.syncDir, { withFileTypes: true });
+  for (const ent of entries) {
+    if (!ent.isFile()) continue;
+    if (!/^snapshot-.+\.json$/i.test(ent.name)) continue;
+    if (ent.name.toLowerCase() === selfFile.toLowerCase()) continue;
+    peerFiles++;
+    const fullPath = import_node_path.default.join(cfg.syncDir, ent.name);
+    try {
+      const raw = JSON.parse(import_node_fs.default.readFileSync(fullPath, "utf8"));
+      const devLabel = raw.deviceName || raw.deviceId || ent.name;
+      devices.push({ name: devLabel, file: ent.name, updatedAt: raw.updatedAt || null });
+      const res = mergeDeviceSnapshotIntoStore(mergedStore, raw, hashEmail);
+      mergedStore = res.store;
+      totalMergedBuckets += res.mergedBuckets;
+    } catch {
+    }
+  }
+  if (totalMergedBuckets > 0) {
+    mergedStore.lastSyncAttemptAt = (/* @__PURE__ */ new Date()).toISOString();
+    mergedStore.lastSyncStatus = "folder_merged";
+    mergedStore.lastSyncMessage = `\u5DF2\u4ECE\u540C\u6B65\u76EE\u5F55\u5408\u5E76 ${totalMergedBuckets} \u9879\u8F83\u65B0\u989D\u5EA6\uFF08\u6765\u6E90\u8BBE\u5907\uFF1A${devices.map((d) => d.name).join("\u3001")}\uFF09`;
+    writeStore(dataDir, mergedStore, { skipSyncExport: true });
+  }
+  return {
+    store: mergedStore,
+    syncSummary: {
+      enabled: true,
+      syncDir: cfg.syncDir,
+      deviceName: cfg.deviceName,
+      peerFiles,
+      mergedBuckets: totalMergedBuckets,
+      devices
+    }
+  };
 }
 function recordObservation(dataDir, rawPayload, source = "statusline") {
   const observation = extractSanitizedObservation(rawPayload, source);
@@ -37360,11 +37625,15 @@ function resolveAgyExecutable() {
   return "agy";
 }
 function buildStatePayload(extra = {}) {
-  const store = readStore(DATA_DIR);
+  const pulled = extra.store ? { store: extra.store, syncSummary: pullFromSyncDir(DATA_DIR, extra.store).syncSummary } : pullFromSyncDir(DATA_DIR);
   const statusLineInfo = inspectStatusLineConfig(getCliSettingsPath());
+  const syncConfig = readSyncConfig(DATA_DIR);
   return {
-    store,
+    store: pulled.store,
     statusLineInfo,
+    syncConfig,
+    syncSummary: pulled.syncSummary,
+    suggestedOneDriveDir: detectSuggestedOneDriveDir(),
     storePath: getStorePath(DATA_DIR),
     collectorPath: COLLECTOR_PATH,
     serverTime: (/* @__PURE__ */ new Date()).toISOString(),
@@ -37689,6 +37958,56 @@ j(
       statusLineInfo = inspectStatusLineConfig(getCliSettingsPath());
     }
     return wrapAppResult(statusLineInfo.message, buildStatePayload({ statusLineInfo }));
+  }
+);
+j(
+  server,
+  "configure_sync_folder",
+  {
+    title: "Configure OneDrive Sync Folder",
+    description: "Configure a local synced folder (e.g. OneDrive) for conflict-free per-device sanitized quota snapshot merging.",
+    inputSchema: external_exports.object({
+      action: external_exports.enum(["inspect", "save", "disable", "sync_now"]),
+      syncDir: external_exports.string().nullable().optional(),
+      deviceName: external_exports.string().optional(),
+      maskEmailInSync: external_exports.boolean().optional()
+    }),
+    _meta: {
+      ui: {
+        visibility: ["app"]
+      }
+    }
+  },
+  async (args) => {
+    if (args.action === "disable") {
+      writeSyncConfig(DATA_DIR, { syncDir: null });
+      return wrapAppResult("\u5DF2\u505C\u7528 OneDrive \u591A\u673A\u76EE\u5F55\u540C\u6B65\u3002", buildStatePayload());
+    }
+    if (args.action === "save") {
+      const nextCfg = writeSyncConfig(DATA_DIR, {
+        syncDir: args.syncDir,
+        deviceName: args.deviceName,
+        maskEmailInSync: args.maskEmailInSync
+      });
+      const current = readStore(DATA_DIR);
+      if (nextCfg.syncDir) {
+        exportDeviceSnapshotToSyncDir(DATA_DIR, current);
+      }
+      const payload = buildStatePayload();
+      return wrapAppResult(
+        `\u5DF2\u4FDD\u5B58\u540C\u6B65\u76EE\u5F55\u914D\u7F6E\uFF08${nextCfg.deviceName} -> ${nextCfg.syncDir || "\u672A\u542F\u7528"}\uFF09\uFF0C\u5E76\u5DF2\u5199\u5165\u672C\u673A\u5FEB\u7167\u3002`,
+        payload
+      );
+    }
+    if (args.action === "sync_now") {
+      const current = readStore(DATA_DIR);
+      exportDeviceSnapshotToSyncDir(DATA_DIR, current);
+      const payload = buildStatePayload();
+      const s = payload.syncSummary;
+      const msg = s?.error ? s.error : `\u540C\u6B65\u5B8C\u6210\uFF1A\u5DF2\u5BFC\u51FA\u672C\u673A\u5FEB\u7167\uFF0C\u68C0\u6D4B\u5230 ${s?.peerFiles || 0} \u4E2A\u5176\u4ED6\u8BBE\u5907\u5FEB\u7167\uFF0C\u5408\u5E76 ${s?.mergedBuckets || 0} \u9879\u8F83\u65B0\u6570\u636E\u3002`;
+      return wrapAppResult(msg, payload);
+    }
+    return wrapAppResult("\u5DF2\u8BFB\u53D6\u591A\u673A\u540C\u6B65\u914D\u7F6E\u3002", buildStatePayload());
   }
 );
 async function main() {

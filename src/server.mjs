@@ -27,15 +27,20 @@ import {
   maskEmail,
 } from './core/quota-model.mjs';
 import {
+  detectSuggestedOneDriveDir,
+  exportDeviceSnapshotToSyncDir,
   getCliSettingsPath,
   getStorePath,
   inspectStatusLineConfig,
   installStatusLineCollector,
+  pullFromSyncDir,
   readStore,
+  readSyncConfig,
   recordObservation,
   removeStatusLineCollector,
   resolveDataDir,
   writeStore,
+  writeSyncConfig,
 } from './core/storage.mjs';
 
 const execFileAsync = promisify(execFile);
@@ -85,11 +90,17 @@ function resolveAgyExecutable() {
 }
 
 function buildStatePayload(extra = {}) {
-  const store = readStore(DATA_DIR);
+  const pulled = extra.store
+    ? { store: extra.store, syncSummary: pullFromSyncDir(DATA_DIR, extra.store).syncSummary }
+    : pullFromSyncDir(DATA_DIR);
   const statusLineInfo = inspectStatusLineConfig(getCliSettingsPath());
+  const syncConfig = readSyncConfig(DATA_DIR);
   return {
-    store,
+    store: pulled.store,
     statusLineInfo,
+    syncConfig,
+    syncSummary: pulled.syncSummary,
+    suggestedOneDriveDir: detectSuggestedOneDriveDir(),
     storePath: getStorePath(DATA_DIR),
     collectorPath: COLLECTOR_PATH,
     serverTime: new Date().toISOString(),
@@ -442,6 +453,61 @@ registerAppTool(
       statusLineInfo = inspectStatusLineConfig(getCliSettingsPath());
     }
     return wrapAppResult(statusLineInfo.message, buildStatePayload({ statusLineInfo }));
+  },
+);
+
+// App-only: configure or run OneDrive / shared-folder multi-PC snapshot sync
+registerAppTool(
+  server,
+  'configure_sync_folder',
+  {
+    title: 'Configure OneDrive Sync Folder',
+    description:
+      'Configure a local synced folder (e.g. OneDrive) for conflict-free per-device sanitized quota snapshot merging.',
+    inputSchema: z.object({
+      action: z.enum(['inspect', 'save', 'disable', 'sync_now']),
+      syncDir: z.string().nullable().optional(),
+      deviceName: z.string().optional(),
+      maskEmailInSync: z.boolean().optional(),
+    }),
+    _meta: {
+      ui: {
+        visibility: ['app'],
+      },
+    },
+  },
+  async (args) => {
+    if (args.action === 'disable') {
+      writeSyncConfig(DATA_DIR, { syncDir: null });
+      return wrapAppResult('已停用 OneDrive 多机目录同步。', buildStatePayload());
+    }
+    if (args.action === 'save') {
+      const nextCfg = writeSyncConfig(DATA_DIR, {
+        syncDir: args.syncDir,
+        deviceName: args.deviceName,
+        maskEmailInSync: args.maskEmailInSync,
+      });
+      const current = readStore(DATA_DIR);
+      if (nextCfg.syncDir) {
+        exportDeviceSnapshotToSyncDir(DATA_DIR, current);
+      }
+      const payload = buildStatePayload();
+      return wrapAppResult(
+        `已保存同步目录配置（${nextCfg.deviceName} -> ${nextCfg.syncDir || '未启用'}），并已写入本机快照。`,
+        payload,
+      );
+    }
+    if (args.action === 'sync_now') {
+      const current = readStore(DATA_DIR);
+      exportDeviceSnapshotToSyncDir(DATA_DIR, current);
+      const payload = buildStatePayload();
+      const s = payload.syncSummary;
+      const msg = s?.error
+        ? s.error
+        : `同步完成：已导出本机快照，检测到 ${s?.peerFiles || 0} 个其他设备快照，合并 ${s?.mergedBuckets || 0} 项较新数据。`;
+      return wrapAppResult(msg, payload);
+    }
+    return wrapAppResult('已读取多机同步配置。', buildStatePayload());
   },
 );
 

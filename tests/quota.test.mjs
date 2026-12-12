@@ -16,10 +16,13 @@ import {
   mergeObservationIntoStore,
 } from '../src/core/quota-model.mjs';
 import {
+  exportDeviceSnapshotToSyncDir,
   inspectStatusLineConfig,
   installStatusLineCollector,
+  pullFromSyncDir,
   removeStatusLineCollector,
   writeStore,
+  writeSyncConfig,
 } from '../src/core/storage.mjs';
 
 test('maskEmail protects sensitive local part while keeping domain', () => {
@@ -264,5 +267,81 @@ test('MCP server exposes ui:// resource, entrypoints, manual save, JSON import, 
   } finally {
     await client.close();
     fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('OneDrive multi-device sync merges per-bucket by newest observedAt without leaking plaintext email', () => {
+  const homeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'qd-home-'));
+  const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'qd-work-'));
+  const syncDir = fs.mkdtempSync(path.join(os.tmpdir(), 'qd-onedrive-'));
+
+  try {
+    writeSyncConfig(homeDir, { syncDir, deviceName: '家里电脑', deviceId: 'home-pc', maskEmailInSync: true });
+    writeSyncConfig(workDir, { syncDir, deviceName: '公司电脑', deviceId: 'work-pc', maskEmailInSync: true });
+
+    // Home PC records Account #1 at 10:00 (80% remaining)
+    const homeStore = createInitialStore();
+    homeStore.accounts[0].email = 'user.one@gmail.com';
+    homeStore.accounts[0].buckets.gemini_5h = {
+      remainingFraction: 0.8,
+      remainingAmount: null,
+      resetTime: '2026-12-12T15:00:00.000Z',
+      disabled: false,
+      observedAt: '2026-12-12T10:00:00.000Z',
+      source: 'cli_usage',
+    };
+    homeStore.accounts[0].lastObservedAt = '2026-12-12T10:00:00.000Z';
+    writeStore(homeDir, homeStore);
+
+    // Verify synced file does NOT contain plaintext email
+    const homeSnapText = fs.readFileSync(path.join(syncDir, 'snapshot-home-pc.json'), 'utf8');
+    assert.equal(homeSnapText.includes('user.one@gmail.com'), false);
+    assert.equal(homeSnapText.includes('us***e@gmail.com'), true);
+
+    // Work PC later uses Account #1 at 11:00 (30% remaining) and Account #2 at 11:05 (65% weekly)
+    const workStore = createInitialStore();
+    workStore.accounts[0].email = 'user.one@gmail.com';
+    workStore.accounts[0].buckets.gemini_5h = {
+      remainingFraction: 0.3,
+      remainingAmount: null,
+      resetTime: '2026-12-12T15:00:00.000Z',
+      disabled: false,
+      observedAt: '2026-12-12T11:00:00.000Z',
+      source: 'statusline',
+    };
+    workStore.accounts[0].lastObservedAt = '2026-12-12T11:00:00.000Z';
+    workStore.accounts[1].email = 'user.two@gmail.com';
+    workStore.accounts[1].buckets.gemini_weekly = {
+      remainingFraction: 0.65,
+      remainingAmount: null,
+      resetTime: '2026-12-18T00:00:00.000Z',
+      disabled: false,
+      observedAt: '2026-12-12T11:05:00.000Z',
+      source: 'manual',
+    };
+    workStore.accounts[1].lastObservedAt = '2026-12-12T11:05:00.000Z';
+    writeStore(workDir, workStore);
+
+    // Home PC pulls from OneDrive sync folder
+    const { store: merged, syncSummary } = pullFromSyncDir(homeDir);
+    assert.equal(syncSummary.peerFiles, 1);
+    assert.equal(syncSummary.mergedBuckets, 2);
+
+    const a1 = merged.accounts.find((a) => a.email === 'user.one@gmail.com');
+    assert.ok(a1, 'Home PC plaintext email must be preserved and matched via emailHash');
+    assert.equal(a1.buckets.gemini_5h.remainingFraction, 0.3);
+    assert.equal(a1.buckets.gemini_5h.sourceDevice, '公司电脑');
+
+    const a2 = merged.accounts.find((a) => a.buckets?.gemini_weekly?.remainingFraction === 0.65);
+    assert.ok(a2);
+    assert.equal(a2.buckets.gemini_weekly.sourceDevice, '公司电脑');
+
+    // Pulling again on Work PC must NOT downgrade 11:00 (0.3) back to Home PC's older 10:00 (0.8)
+    const { store: workAfter } = pullFromSyncDir(workDir);
+    assert.equal(workAfter.accounts[0].buckets.gemini_5h.remainingFraction, 0.3);
+  } finally {
+    fs.rmSync(homeDir, { recursive: true, force: true });
+    fs.rmSync(workDir, { recursive: true, force: true });
+    fs.rmSync(syncDir, { recursive: true, force: true });
   }
 });

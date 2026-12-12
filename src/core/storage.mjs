@@ -1,9 +1,12 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
   createInitialStore,
   extractSanitizedObservation,
+  maskEmail,
+  mergeDeviceSnapshotIntoStore,
   mergeObservationIntoStore,
 } from './quota-model.mjs';
 
@@ -57,7 +60,7 @@ export function readStore(dataDir) {
   }
 }
 
-export function writeStore(dataDir, store) {
+export function writeStore(dataDir, store, options = {}) {
   const resolvedDir = resolveDataDir(dataDir);
   ensureDir(resolvedDir);
   const filePath = path.join(resolvedDir, 'quota-store.json');
@@ -69,7 +72,198 @@ export function writeStore(dataDir, store) {
   const tmpPath = `${filePath}.tmp.${process.pid}.${Date.now()}`;
   fs.writeFileSync(tmpPath, JSON.stringify(cleanStore, null, 2), 'utf8');
   fs.renameSync(tmpPath, filePath);
+
+  if (!options.skipSyncExport) {
+    try {
+      exportDeviceSnapshotToSyncDir(dataDir, cleanStore);
+    } catch {
+      // Never fail local save if OneDrive folder is temporarily unavailable
+    }
+  }
   return filePath;
+}
+
+export function hashEmail(email) {
+  if (!email || typeof email !== 'string') return null;
+  const norm = email.trim().toLowerCase();
+  if (!norm || norm.includes('*')) return null;
+  return crypto.createHash('sha256').update(norm).digest('hex').slice(0, 24);
+}
+
+function sanitizeDeviceId(raw) {
+  const cleaned = String(raw || os.hostname() || 'device')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+  return cleaned || 'device';
+}
+
+export function detectSuggestedOneDriveDir() {
+  const base =
+    process.env.OneDrive ||
+    process.env.OneDriveConsumer ||
+    process.env.OneDriveCommercial ||
+    path.join(os.homedir(), 'OneDrive');
+  if (base && fs.existsSync(base)) {
+    return path.join(base, 'agy-quota-sync');
+  }
+  return null;
+}
+
+export function getSyncConfigPath(dataDir) {
+  return path.join(resolveDataDir(dataDir), 'sync-config.json');
+}
+
+export function readSyncConfig(dataDir) {
+  const cfgPath = getSyncConfigPath(dataDir);
+  const defaultCfg = {
+    syncDir: null,
+    deviceId: sanitizeDeviceId(os.hostname()),
+    deviceName: os.hostname() || '本机',
+    maskEmailInSync: true,
+  };
+  if (!fs.existsSync(cfgPath)) return defaultCfg;
+  try {
+    const parsed = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+    return {
+      syncDir: typeof parsed.syncDir === 'string' && parsed.syncDir.trim() ? parsed.syncDir.trim() : null,
+      deviceId: sanitizeDeviceId(parsed.deviceId || parsed.deviceName || os.hostname()),
+      deviceName: typeof parsed.deviceName === 'string' && parsed.deviceName.trim()
+        ? parsed.deviceName.trim()
+        : (os.hostname() || '本机'),
+      maskEmailInSync: parsed.maskEmailInSync !== false,
+    };
+  } catch {
+    return defaultCfg;
+  }
+}
+
+export function writeSyncConfig(dataDir, patch) {
+  const resolvedDir = resolveDataDir(dataDir);
+  ensureDir(resolvedDir);
+  const current = readSyncConfig(dataDir);
+  const nextDeviceName =
+    patch.deviceName !== undefined && String(patch.deviceName).trim()
+      ? String(patch.deviceName).trim()
+      : current.deviceName;
+  const next = {
+    syncDir:
+      patch.syncDir === null || patch.syncDir === ''
+        ? null
+        : (patch.syncDir !== undefined ? path.resolve(String(patch.syncDir).trim()) : current.syncDir),
+    deviceName: nextDeviceName,
+    deviceId: sanitizeDeviceId(patch.deviceId || nextDeviceName || current.deviceId),
+    maskEmailInSync:
+      patch.maskEmailInSync !== undefined ? Boolean(patch.maskEmailInSync) : current.maskEmailInSync,
+  };
+  const cfgPath = getSyncConfigPath(dataDir);
+  const tmpPath = `${cfgPath}.tmp.${process.pid}`;
+  fs.writeFileSync(tmpPath, JSON.stringify(next, null, 2), 'utf8');
+  fs.renameSync(tmpPath, cfgPath);
+  return next;
+}
+
+export function exportDeviceSnapshotToSyncDir(dataDir, store) {
+  const cfg = readSyncConfig(dataDir);
+  if (!cfg.syncDir) return null;
+  ensureDir(cfg.syncDir);
+
+  const fileName = `snapshot-${cfg.deviceId}.json`;
+  const outPath = path.join(cfg.syncDir, fileName);
+
+  const payload = {
+    schemaVersion: 1,
+    deviceId: cfg.deviceId,
+    deviceName: cfg.deviceName,
+    updatedAt: new Date().toISOString(),
+    accounts: (store.accounts || []).map((a) => ({
+      id: a.id,
+      alias: a.alias,
+      email: a.email ? (cfg.maskEmailInSync ? maskEmail(a.email) : a.email) : null,
+      emailHash: a.emailHash || hashEmail(a.email),
+      planTier: a.planTier || null,
+      lastObservedAt: a.lastObservedAt || null,
+      lastSource: a.lastSource || null,
+      lastDevice: a.lastDevice || cfg.deviceName,
+      buckets: a.buckets || {},
+      extraBuckets: a.extraBuckets || {},
+    })),
+  };
+
+  const tmpPath = `${outPath}.tmp.${process.pid}.${Date.now()}`;
+  fs.writeFileSync(tmpPath, JSON.stringify(payload, null, 2), 'utf8');
+  fs.renameSync(tmpPath, outPath);
+  return outPath;
+}
+
+export function pullFromSyncDir(dataDir, currentStore = null) {
+  const cfg = readSyncConfig(dataDir);
+  const baseStore = currentStore || readStore(dataDir);
+
+  if (!cfg.syncDir) {
+    return {
+      store: baseStore,
+      syncSummary: { enabled: false, peerFiles: 0, mergedBuckets: 0, devices: [] },
+    };
+  }
+  if (!fs.existsSync(cfg.syncDir)) {
+    return {
+      store: baseStore,
+      syncSummary: {
+        enabled: true,
+        error: `同步目录不存在：${cfg.syncDir}`,
+        peerFiles: 0,
+        mergedBuckets: 0,
+        devices: [],
+      },
+    };
+  }
+
+  let mergedStore = baseStore;
+  let totalMergedBuckets = 0;
+  let peerFiles = 0;
+  const devices = [];
+  const selfFile = `snapshot-${cfg.deviceId}.json`;
+
+  const entries = fs.readdirSync(cfg.syncDir, { withFileTypes: true });
+  for (const ent of entries) {
+    if (!ent.isFile()) continue;
+    if (!/^snapshot-.+\.json$/i.test(ent.name)) continue;
+    if (ent.name.toLowerCase() === selfFile.toLowerCase()) continue;
+
+    peerFiles++;
+    const fullPath = path.join(cfg.syncDir, ent.name);
+    try {
+      const raw = JSON.parse(fs.readFileSync(fullPath, 'utf8'));
+      const devLabel = raw.deviceName || raw.deviceId || ent.name;
+      devices.push({ name: devLabel, file: ent.name, updatedAt: raw.updatedAt || null });
+      const res = mergeDeviceSnapshotIntoStore(mergedStore, raw, hashEmail);
+      mergedStore = res.store;
+      totalMergedBuckets += res.mergedBuckets;
+    } catch {
+      // Ignore transient/partial sync files safely
+    }
+  }
+
+  if (totalMergedBuckets > 0) {
+    mergedStore.lastSyncAttemptAt = new Date().toISOString();
+    mergedStore.lastSyncStatus = 'folder_merged';
+    mergedStore.lastSyncMessage = `已从同步目录合并 ${totalMergedBuckets} 项较新额度（来源设备：${devices.map((d) => d.name).join('、')}）`;
+    writeStore(dataDir, mergedStore, { skipSyncExport: true });
+  }
+
+  return {
+    store: mergedStore,
+    syncSummary: {
+      enabled: true,
+      syncDir: cfg.syncDir,
+      deviceName: cfg.deviceName,
+      peerFiles,
+      mergedBuckets: totalMergedBuckets,
+      devices,
+    },
+  };
 }
 
 export function recordObservation(dataDir, rawPayload, source = 'statusline') {

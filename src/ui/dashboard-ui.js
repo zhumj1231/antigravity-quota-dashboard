@@ -45,6 +45,9 @@ export function createDashboardController(rootEl, adapter) {
     mode: adapter.mode || 'mcp', // 'mcp' | 'web'
     store: null,
     statusLineInfo: null,
+    syncConfig: null,
+    syncSummary: null,
+    suggestedOneDriveDir: null,
     storePath: null,
     collectorPath: null,
     simulation: false,
@@ -77,8 +80,9 @@ export function createDashboardController(rootEl, adapter) {
         ? `${d.percent}%${d.expiredPendingConfirm ? ' · 待确认' : ''}`
         : d.statusBadge;
 
+    const deviceSuffix = bucket?.sourceDevice ? ` · ${bucket.sourceDevice}` : '';
     const observedNote = bucket?.observedAt
-      ? `观测: ${d.observedAgoText} (${d.sourceLabel})`
+      ? `观测: ${d.observedAgoText} (${d.sourceLabel}${deviceSuffix})`
       : '尚未观测';
 
     return `
@@ -233,7 +237,11 @@ export function createDashboardController(rootEl, adapter) {
               <h3 class="qd-modal-title">导入官方 JSON 快照 / 备份</h3>
               <button class="qd-btn qd-btn-sm" data-action="close-modal">关闭</button>
             </div>
-            <div class="qd-subtitle">支持粘贴 <code>agy usage --json</code> 输出、<code>statusLine</code> JSON（自动剔除工程路径和对话 ID）或之前导出的看板备份 JSON。</div>
+            <div class="qd-subtitle">支持选择 OneDrive 中的 <code>snapshot-*.json</code> 文件，或粘贴 <code>agy usage --json</code> / <code>statusLine</code> JSON（自动剔除工程路径和对话 ID）。</div>
+            <div class="qd-field">
+              <label>直接选择本地 .json 快照文件（可选）</label>
+              <input class="qd-input" type="file" id="qd-import-file" accept=".json,application/json" />
+            </div>
             <form id="qd-import-form">
               <div class="qd-field">
                 <label>若 JSON 不含邮箱，写入到目标账号：</label>
@@ -243,11 +251,60 @@ export function createDashboardController(rootEl, adapter) {
               </div>
               <div class="qd-field">
                 <label>JSON 内容</label>
-                <textarea class="qd-textarea" name="jsonText" required placeholder='{"email":"you@gmail.com","plan_tier":"Pro","quota":{"gemini-weekly":{"remaining_fraction":0.85,"reset_in_seconds":432000}}}'></textarea>
+                <textarea class="qd-textarea" id="qd-import-textarea" name="jsonText" required placeholder='{"email":"you@gmail.com","plan_tier":"Pro","quota":{"gemini-weekly":{"remaining_fraction":0.85,"reset_in_seconds":432000}}}'></textarea>
               </div>
               <div class="qd-modal-actions">
                 <button type="button" class="qd-btn" data-action="close-modal">取消</button>
                 <button type="submit" class="qd-btn qd-btn-primary">解析并导入</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      `;
+    }
+
+    if (m.kind === 'sync') {
+      const cfg = state.syncConfig || {};
+      const sum = state.syncSummary || {};
+      const suggested = state.suggestedOneDriveDir;
+      const devicesList = (sum.devices || [])
+        .map((d) => `${d.name}${d.updatedAt ? ` (${formatLocalDateTime(d.updatedAt)})` : ''}`)
+        .join('、');
+      return `
+        <div class="qd-modal-backdrop" data-action="close-modal">
+          <div class="qd-modal" onclick="event.stopPropagation()">
+            <div class="qd-modal-head">
+              <h3 class="qd-modal-title">OneDrive / 同步文件夹多机互通</h3>
+              <button class="qd-btn qd-btn-sm" data-action="close-modal">关闭</button>
+            </div>
+            <div class="qd-subtitle">每台电脑只写自己独立的 <code>snapshot-&lt;设备&gt;.json</code>（零文件冲突），刷新时按各额度池最新的 <code>observedAt</code> 时间戳自动合并。</div>
+            ${sum.error ? `<div class="qd-banner qd-banner-err"><span>${esc(sum.error)}</span></div>` : ''}
+            ${cfg.syncDir ? `
+              <div class="qd-banner qd-banner-info">
+                <span>已启用同步 · 发现 ${sum.peerFiles || 0} 台其他设备${devicesList ? `：${esc(devicesList)}` : '（等待另一台电脑写入快照）'}</span>
+              </div>
+            ` : ''}
+            <form id="qd-sync-form">
+              <div class="qd-field">
+                <label>本机设备名称（用于区分来源，如“家里电脑”或“公司电脑”）</label>
+                <input class="qd-input" name="deviceName" required value="${esc(cfg.deviceName || '')}" placeholder="例如：家里电脑" />
+              </div>
+              <div class="qd-field">
+                <label>OneDrive 本地同步子目录路径</label>
+                <div style="display:flex;gap:6px;">
+                  <input class="qd-input" id="qd-sync-dir-input" name="syncDir" value="${esc(cfg.syncDir || '')}" placeholder="例如：C:\\Users\\你的用户名\\OneDrive\\agy-quota-sync" />
+                  ${suggested ? `<button type="button" class="qd-btn qd-btn-sm" data-action="fill-onedrive">填入本机 OneDrive</button>` : ''}
+                </div>
+              </div>
+              <div class="qd-field">
+                <label style="display:inline-flex;align-items:center;gap:6px;font-weight:400;">
+                  <input type="checkbox" name="maskEmailInSync" ${cfg.maskEmailInSync !== false ? 'checked' : ''} /> 同步文件内脱敏邮箱（通过邮箱哈希跨机匹配，不写入明文邮箱）
+                </label>
+              </div>
+              <div class="qd-modal-actions">
+                ${cfg.syncDir ? `<button type="button" class="qd-btn qd-btn-danger" data-action="disable-sync">停用同步</button>` : ''}
+                ${cfg.syncDir ? `<button type="button" class="qd-btn" data-action="sync-folder-now">立即双向合并</button>` : ''}
+                <button type="submit" class="qd-btn qd-btn-primary">保存并启用</button>
               </div>
             </form>
           </div>
@@ -357,6 +414,7 @@ export function createDashboardController(rootEl, adapter) {
           <div class="qd-toolbar">
             <button class="qd-btn" data-action="refresh-local" ${state.busyAction ? 'disabled' : ''}>↻ 本地刷新</button>
             ${state.mode === 'mcp' ? `<button class="qd-btn qd-btn-primary" data-action="sync-cli" ${state.busyAction || state.simulation ? 'disabled' : ''}>⚡ 同步 CLI (/usage)</button>` : ''}
+            ${state.mode === 'mcp' ? `<button class="qd-btn" data-action="open-sync">${state.syncConfig?.syncDir ? '☁ OneDrive: 已启用' : '☁ OneDrive 同步'}</button>` : ''}
             ${state.mode === 'mcp' ? `<button class="qd-btn" data-action="open-statusline">${esc(slBadge)}</button>` : ''}
             <button class="qd-btn" data-action="add-account" ${state.simulation ? 'disabled' : ''}>+ 账号</button>
             <button class="qd-btn" data-action="open-import" ${state.simulation ? 'disabled' : ''}>导入</button>
@@ -537,6 +595,42 @@ export function createDashboardController(rootEl, adapter) {
       });
       return;
     }
+    if (action === 'open-sync' && adapter.configureSyncFolder) {
+      await runAction('sync-inspect', async () => {
+        const res = await adapter.configureSyncFolder({ action: 'inspect' });
+        applyPayload(res);
+        state.modal = { kind: 'sync' };
+      });
+      return;
+    }
+    if (action === 'fill-onedrive') {
+      const input = rootEl.querySelector('#qd-sync-dir-input');
+      if (input && state.suggestedOneDriveDir) {
+        input.value = state.suggestedOneDriveDir;
+      }
+      return;
+    }
+    if (action === 'disable-sync' && adapter.configureSyncFolder) {
+      await runAction('sync-disable', async () => {
+        const res = await adapter.configureSyncFolder({ action: 'disable' });
+        applyPayload(res);
+        state.modal = null;
+        setNotice('info', '已停用 OneDrive 多机目录同步。');
+      });
+      return;
+    }
+    if (action === 'sync-folder-now' && adapter.configureSyncFolder) {
+      await runAction('sync-now', async () => {
+        const res = await adapter.configureSyncFolder({ action: 'sync_now' });
+        applyPayload(res);
+        const s = res?.syncSummary;
+        setNotice(
+          s?.error ? 'err' : 'info',
+          s?.error || `同步完成：检测到 ${s?.peerFiles || 0} 台其他设备，合并 ${s?.mergedBuckets || 0} 项较新数据。`,
+        );
+      });
+      return;
+    }
     if (action === 'install-statusline' && adapter.manageStatusLine) {
       await runAction('statusline-install', async () => {
         const res = await adapter.manageStatusLine('install');
@@ -560,6 +654,21 @@ export function createDashboardController(rootEl, adapter) {
         state.modal = null;
         setNotice('info', '已删除账号卡片。');
       });
+    }
+  });
+
+  rootEl.addEventListener('change', async (e) => {
+    if (e.target && e.target.id === 'qd-import-file') {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      try {
+        const text = await file.text();
+        const ta = rootEl.querySelector('#qd-import-textarea');
+        if (ta) ta.value = text;
+      } catch (err) {
+        setNotice('err', `读取文件失败：${err?.message || err}`);
+        render();
+      }
     }
   });
 
@@ -626,6 +735,25 @@ export function createDashboardController(rootEl, adapter) {
         state.modal = null;
         setNotice('info', '快照 JSON 已解析并保存到本地。');
       });
+      return;
+    }
+
+    if (form.id === 'qd-sync-form' && adapter.configureSyncFolder) {
+      const fd = new FormData(form);
+      const syncDir = String(fd.get('syncDir') || '').trim();
+      const deviceName = String(fd.get('deviceName') || '').trim();
+      const maskEmailInSync = fd.get('maskEmailInSync') === 'on';
+      await runAction('sync-save', async () => {
+        const res = await adapter.configureSyncFolder({
+          action: 'save',
+          syncDir: syncDir || null,
+          deviceName,
+          maskEmailInSync,
+        });
+        applyPayload(res);
+        state.modal = null;
+        setNotice('info', syncDir ? `已启用 OneDrive 多机同步（${deviceName} -> ${syncDir}）。` : '已停用多机同步。');
+      });
     }
   });
 
@@ -633,6 +761,9 @@ export function createDashboardController(rootEl, adapter) {
     if (!payload) return;
     if (payload.store) state.store = payload.store;
     if (payload.statusLineInfo !== undefined) state.statusLineInfo = payload.statusLineInfo;
+    if (payload.syncConfig !== undefined) state.syncConfig = payload.syncConfig;
+    if (payload.syncSummary !== undefined) state.syncSummary = payload.syncSummary;
+    if (payload.suggestedOneDriveDir !== undefined) state.suggestedOneDriveDir = payload.suggestedOneDriveDir;
     if (payload.storePath !== undefined) state.storePath = payload.storePath;
     if (payload.collectorPath !== undefined) state.collectorPath = payload.collectorPath;
   }

@@ -27,6 +27,7 @@ const controller = createDashboardController(rootEl, {
   saveManualQuota: (args) => callServer('save_manual_quota', args),
   importSnapshotJson: (args) => callServer('import_snapshot_json', args),
   manageStatusLine: (action) => callServer('manage_statusline_collector', { action }),
+  configureSyncFolder: (args) => callServer('configure_sync_folder', args),
 });
 
 let receivedInitialResult = false;
