@@ -37362,8 +37362,12 @@ function getSyncConfigPath(dataDir) {
 }
 function readSyncConfig(dataDir) {
   const cfgPath = getSyncConfigPath(dataDir);
+  const suggested = detectSuggestedOneDriveDir();
+  const autoDiscovered = suggested && import_node_fs.default.existsSync(suggested) ? suggested : null;
   const defaultCfg = {
-    syncDir: null,
+    syncDir: autoDiscovered,
+    autoDiscovered: Boolean(autoDiscovered),
+    disabled: false,
     deviceId: sanitizeDeviceId(import_node_os.default.hostname()),
     deviceName: import_node_os.default.hostname() || "\u672C\u673A",
     maskEmailInSync: true
@@ -37371,8 +37375,21 @@ function readSyncConfig(dataDir) {
   if (!import_node_fs.default.existsSync(cfgPath)) return defaultCfg;
   try {
     const parsed = JSON.parse(import_node_fs.default.readFileSync(cfgPath, "utf8"));
+    if (parsed.disabled) {
+      return {
+        ...defaultCfg,
+        syncDir: null,
+        autoDiscovered: false,
+        disabled: true,
+        deviceId: sanitizeDeviceId(parsed.deviceId || parsed.deviceName || import_node_os.default.hostname()),
+        deviceName: typeof parsed.deviceName === "string" && parsed.deviceName.trim() ? parsed.deviceName.trim() : import_node_os.default.hostname() || "\u672C\u673A",
+        maskEmailInSync: parsed.maskEmailInSync !== false
+      };
+    }
     return {
       syncDir: typeof parsed.syncDir === "string" && parsed.syncDir.trim() ? parsed.syncDir.trim() : null,
+      autoDiscovered: false,
+      disabled: false,
       deviceId: sanitizeDeviceId(parsed.deviceId || parsed.deviceName || import_node_os.default.hostname()),
       deviceName: typeof parsed.deviceName === "string" && parsed.deviceName.trim() ? parsed.deviceName.trim() : import_node_os.default.hostname() || "\u672C\u673A",
       maskEmailInSync: parsed.maskEmailInSync !== false
@@ -37386,8 +37403,10 @@ function writeSyncConfig(dataDir, patch) {
   ensureDir(resolvedDir);
   const current = readSyncConfig(dataDir);
   const nextDeviceName = patch.deviceName !== void 0 && String(patch.deviceName).trim() ? String(patch.deviceName).trim() : current.deviceName;
+  const explicitlyDisabled = patch.syncDir === null || patch.syncDir === "";
   const next = {
-    syncDir: patch.syncDir === null || patch.syncDir === "" ? null : patch.syncDir !== void 0 ? import_node_path.default.resolve(String(patch.syncDir).trim()) : current.syncDir,
+    syncDir: explicitlyDisabled ? null : patch.syncDir !== void 0 ? import_node_path.default.resolve(String(patch.syncDir).trim()) : current.syncDir,
+    disabled: explicitlyDisabled,
     deviceName: nextDeviceName,
     deviceId: sanitizeDeviceId(patch.deviceId || nextDeviceName || current.deviceId),
     maskEmailInSync: patch.maskEmailInSync !== void 0 ? Boolean(patch.maskEmailInSync) : current.maskEmailInSync

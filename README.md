@@ -8,52 +8,54 @@
 
 ---
 
-## 给另一个 AGY 的一键安装说明
+## 给另一个 AGY 的一键安装说明（公司电脑 / 老家电脑通用）
 
-直接把下面这段话发给另一台机器上的 AGY 即可自动拉取并安装插件：
+直接把下面这段话发给另一台电脑上的 AGY 即可自动拉取、安装插件、开启 `statusLine` 采集并自动接入 OneDrive 多机同步：
 
-> 请克隆 `https://github.com/zhumj1231/antigravity-quota-dashboard.git`，校验并安装其中的 `plugin/` 目录到本机 Antigravity 插件目录（`~/.gemini/config/plugins/quota-dashboard`），确认 `agy plugin validate --strict` 与 `agy plugin list --json` 通过后刷新 MCP Server。仓库已包含预构建产物，无需重新执行 `npm run build`。
+> 请克隆 `https://github.com/zhumj1231/antigravity-quota-dashboard.git`，在仓库目录执行 `node setup.mjs --device "老家电脑"`（可替换为当前电脑名称，如 `公司电脑`），完成后确认插件已加载并刷新 MCP Server。仓库已包含预构建产物，无需 `npm install`。
 
-### 手动 / Agent 执行步骤
+### 一条命令完成初始化（推荐）
 
-仓库中的 `plugin/` 目录已包含预构建好的 `scripts/server.cjs`、`scripts/collector.cjs` 和 `ui/app.html`，**拉下代码即可直接安装**，无需先执行 `npm install`：
+仓库中的 `plugin/` 目录已包含预构建好的 `scripts/server.cjs`、`scripts/collector.cjs` 和 `ui/app.html`，**拉下代码后无需 `npm install`**：
 
-#### 1. 拉取代码
+**Windows (PowerShell):**
+```powershell
+git clone https://github.com/zhumj1231/antigravity-quota-dashboard.git
+cd antigravity-quota-dashboard
+.\setup.ps1 -DeviceName "老家电脑"
+```
+
+**macOS / Linux:**
 ```bash
 git clone https://github.com/zhumj1231/antigravity-quota-dashboard.git
 cd antigravity-quota-dashboard
+./setup.sh --device "公司电脑"
 ```
 
-#### 2. 严格校验插件清单与结构
+`setup` 脚本会自动完成 5 件事（全程只读安全、不碰 Token）：
+1. 安装预构建 `plugin/` 到 `~/.gemini/config/plugins/quota-dashboard`
+2. 执行 `agy plugin validate --strict` 校验
+3. 若未配置其他自定义 `statusLine`，自动启用官方 CLI 额度快照采集器（存在自定义配置时自动跳过防覆盖）
+4. 自动识别本机 `OneDrive\agy-quota-sync` 目录并写入设备名，**立即合并其他电脑同步过来的最新快照**
+5. 若本机 `agy` CLI 已登录，顺手执行一次 `agy usage --json` 同步当前账号
+
+> 即使新电脑未运行 `setup`，只要 OneDrive 已经把 `OneDrive\agy-quota-sync` 目录同步到本地，首次打开插件也会**自动识别并接入**该同步目录。
+
+<details>
+<summary>手动分步安装（可选）</summary>
+
 ```bash
+git clone https://github.com/zhumj1231/antigravity-quota-dashboard.git
+cd antigravity-quota-dashboard
 agy plugin validate --strict ./plugin
-```
-
-#### 3. 安装到本机 AGY
-优先使用官方 CLI 安装：
-```bash
 agy plugin install ./plugin
 ```
 
-> **Windows 兼容提示**：如果 Windows 下 `agy plugin install` 因目录监听/重命名报 `Access is denied`，直接复制到插件目录即可（AGY 会自动发现 `~/.gemini/config/plugins/<dir>/plugin.json`）：
->
-> **Windows (PowerShell):**
-> ```powershell
-> Copy-Item -Path .\plugin -Destination "$env:USERPROFILE\.gemini\config\plugins\quota-dashboard" -Recurse -Force
-> ```
->
-> **macOS / Linux:**
-> ```bash
-> mkdir -p ~/.gemini/config/plugins
-> cp -R ./plugin ~/.gemini/config/plugins/quota-dashboard
-> ```
-
-#### 4. 验证安装成功
-```bash
-agy plugin validate --strict ~/.gemini/config/plugins/quota-dashboard
-agy plugin list --json
+Windows 若遇 `agy plugin install` 目录重命名报错，直接复制即可：
+```powershell
+Copy-Item -Path .\plugin -Destination "$env:USERPROFILE\.gemini\config\plugins\quota-dashboard" -Recurse -Force
 ```
-安装完成后，在 **AGY Desktop** 左侧栏 **Plugins → Quota Dashboard** 或聊天右侧栏 **`+` → Quota Dashboard** 即可打开面板（如已在运行，可在 **Customizations → Installed → Quota Dashboard → MCP → Restart** 刷新）。
+</details>
 
 ---
 

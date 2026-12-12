@@ -330,13 +330,24 @@ function sanitizeDeviceId(raw) {
   const cleaned = String(raw || import_node_os.default.hostname() || "device").trim().toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "");
   return cleaned || "device";
 }
+function detectSuggestedOneDriveDir() {
+  const base = process.env.OneDrive || process.env.OneDriveConsumer || process.env.OneDriveCommercial || import_node_path.default.join(import_node_os.default.homedir(), "OneDrive");
+  if (base && import_node_fs.default.existsSync(base)) {
+    return import_node_path.default.join(base, "agy-quota-sync");
+  }
+  return null;
+}
 function getSyncConfigPath(dataDir) {
   return import_node_path.default.join(resolveDataDir(dataDir), "sync-config.json");
 }
 function readSyncConfig(dataDir) {
   const cfgPath = getSyncConfigPath(dataDir);
+  const suggested = detectSuggestedOneDriveDir();
+  const autoDiscovered = suggested && import_node_fs.default.existsSync(suggested) ? suggested : null;
   const defaultCfg = {
-    syncDir: null,
+    syncDir: autoDiscovered,
+    autoDiscovered: Boolean(autoDiscovered),
+    disabled: false,
     deviceId: sanitizeDeviceId(import_node_os.default.hostname()),
     deviceName: import_node_os.default.hostname() || "\u672C\u673A",
     maskEmailInSync: true
@@ -344,8 +355,21 @@ function readSyncConfig(dataDir) {
   if (!import_node_fs.default.existsSync(cfgPath)) return defaultCfg;
   try {
     const parsed = JSON.parse(import_node_fs.default.readFileSync(cfgPath, "utf8"));
+    if (parsed.disabled) {
+      return {
+        ...defaultCfg,
+        syncDir: null,
+        autoDiscovered: false,
+        disabled: true,
+        deviceId: sanitizeDeviceId(parsed.deviceId || parsed.deviceName || import_node_os.default.hostname()),
+        deviceName: typeof parsed.deviceName === "string" && parsed.deviceName.trim() ? parsed.deviceName.trim() : import_node_os.default.hostname() || "\u672C\u673A",
+        maskEmailInSync: parsed.maskEmailInSync !== false
+      };
+    }
     return {
       syncDir: typeof parsed.syncDir === "string" && parsed.syncDir.trim() ? parsed.syncDir.trim() : null,
+      autoDiscovered: false,
+      disabled: false,
       deviceId: sanitizeDeviceId(parsed.deviceId || parsed.deviceName || import_node_os.default.hostname()),
       deviceName: typeof parsed.deviceName === "string" && parsed.deviceName.trim() ? parsed.deviceName.trim() : import_node_os.default.hostname() || "\u672C\u673A",
       maskEmailInSync: parsed.maskEmailInSync !== false
