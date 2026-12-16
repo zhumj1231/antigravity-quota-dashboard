@@ -50,7 +50,7 @@ function classifyBucketId(rawKey) {
   const is5h = /(^|-)5h($|-)|5-?hour|five-?hour|short/.test(norm);
   const isWeekly = /weekly|week|7d/.test(norm);
   const isGemini = /gemini/.test(norm);
-  const isClaudeOrGpt = /claude|gpt|anthropic|openai|partner|third-?party/.test(norm);
+  const isClaudeOrGpt = /(^|-)3p($|-)|claude|gpt|anthropic|openai|partner|third-?party/.test(norm);
   if (isGemini && is5h) return "gemini_5h";
   if (isGemini && isWeekly) return "gemini_weekly";
   if (isClaudeOrGpt && is5h) return "claude_gpt_5h";
@@ -147,6 +147,25 @@ function extractSanitizedObservation(payload, defaultSource = "statusline", nowI
       }
     }
   }
+  const groupsCandidate = Array.isArray(payload.command?.data?.groups) ? payload.command.data.groups : Array.isArray(payload.data?.groups) ? payload.data.groups : Array.isArray(payload.groups) ? payload.groups : null;
+  if (groupsCandidate) {
+    for (const group of groupsCandidate) {
+      if (!group || typeof group !== "object" || !Array.isArray(group.buckets)) continue;
+      for (const item of group.buckets) {
+        if (!item || typeof item !== "object") continue;
+        const rawKey = item.id || `${group.name || ""}-${item.window || item.name || ""}`;
+        const normalized = normalizeBucketEntry(item, observedAt, defaultSource);
+        if (!normalized || !rawKey) continue;
+        const mapped = classifyBucketId(rawKey);
+        if (!mapped) continue;
+        if (mapped.startsWith("extra:")) {
+          extraBuckets[rawKey.trim()] = normalized;
+        } else {
+          buckets[mapped] = normalized;
+        }
+      }
+    }
+  }
   return {
     email,
     planTier,
@@ -208,9 +227,14 @@ function mergeObservationIntoStore(store, observation) {
     }
   } else if (observation.accountId) {
     target = next.accounts.find((a) => a.id === observation.accountId);
+  } else if (next.activeEmail) {
+    target = next.accounts.find((a) => a.email && a.email.toLowerCase() === next.activeEmail.toLowerCase());
+  }
+  if (!target && next.accounts.length > 0) {
+    target = next.accounts[0];
   }
   if (!target) {
-    throw new Error("\u89C2\u6D4B\u6570\u636E\u7F3A\u5C11\u8D26\u53F7\u90AE\u7BB1\u6216 ID\uFF0C\u65E0\u6CD5\u5339\u914D\u76EE\u6807\u8D26\u53F7");
+    throw new Error("\u89C2\u6D4B\u6570\u636E\u7F3A\u5C11\u8D26\u53F7\u90AE\u7BB1\u6216 ID\uFF0C\u4E14\u672C\u5730\u65E0\u53EF\u7528\u8D26\u53F7\u5361\u7247");
   }
   if (observation.planTier) {
     target.planTier = observation.planTier;
@@ -327,8 +351,12 @@ function hashEmail(email) {
   return import_node_crypto.default.createHash("sha256").update(norm).digest("hex").slice(0, 24);
 }
 function sanitizeDeviceId(raw) {
-  const cleaned = String(raw || import_node_os.default.hostname() || "device").trim().toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "");
-  return cleaned || "device";
+  const str = String(raw || "").trim();
+  const ascii = str.toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "");
+  if (ascii && ascii !== "device") return ascii;
+  const hostAscii = String(import_node_os.default.hostname() || "pc").toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "") || "pc";
+  const suffix = str ? import_node_crypto.default.createHash("sha256").update(str).digest("hex").slice(0, 6) : "default";
+  return `${hostAscii}-${suffix}`;
 }
 function detectSuggestedOneDriveDir() {
   const base = process.env.OneDrive || process.env.OneDriveConsumer || process.env.OneDriveCommercial || import_node_path.default.join(import_node_os.default.homedir(), "OneDrive");
@@ -407,8 +435,11 @@ function exportDeviceSnapshotToSyncDir(dataDir, store) {
   import_node_fs.default.renameSync(tmpPath, outPath);
   return outPath;
 }
-function recordObservation(dataDir, rawPayload, source = "statusline") {
+function recordObservation(dataDir, rawPayload, source = "statusline", targetAccountId = null) {
   const observation = extractSanitizedObservation(rawPayload, source);
+  if (!observation.email && targetAccountId) {
+    observation.accountId = targetAccountId;
+  }
   const current = readStore(dataDir);
   const { store, account, updatedCount } = mergeObservationIntoStore(current, observation);
   store.lastSyncAttemptAt = observation.observedAt;

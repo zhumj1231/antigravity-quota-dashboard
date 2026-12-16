@@ -47,7 +47,7 @@ export function classifyBucketId(rawKey) {
   const is5h = /(^|-)5h($|-)|5-?hour|five-?hour|short/.test(norm);
   const isWeekly = /weekly|week|7d/.test(norm);
   const isGemini = /gemini/.test(norm);
-  const isClaudeOrGpt = /claude|gpt|anthropic|openai|partner|third-?party/.test(norm);
+  const isClaudeOrGpt = /(^|-)3p($|-)|claude|gpt|anthropic|openai|partner|third-?party/.test(norm);
 
   if (isGemini && is5h) return 'gemini_5h';
   if (isGemini && isWeekly) return 'gemini_weekly';
@@ -183,6 +183,29 @@ export function extractSanitizedObservation(payload, defaultSource = 'statusline
     }
   }
 
+  // Format C: official `agy usage --json` -> payload.command.data.groups[].buckets[]
+  const groupsCandidate = Array.isArray(payload.command?.data?.groups)
+    ? payload.command.data.groups
+    : (Array.isArray(payload.data?.groups) ? payload.data.groups : (Array.isArray(payload.groups) ? payload.groups : null));
+  if (groupsCandidate) {
+    for (const group of groupsCandidate) {
+      if (!group || typeof group !== 'object' || !Array.isArray(group.buckets)) continue;
+      for (const item of group.buckets) {
+        if (!item || typeof item !== 'object') continue;
+        const rawKey = item.id || `${group.name || ''}-${item.window || item.name || ''}`;
+        const normalized = normalizeBucketEntry(item, observedAt, defaultSource);
+        if (!normalized || !rawKey) continue;
+        const mapped = classifyBucketId(rawKey);
+        if (!mapped) continue;
+        if (mapped.startsWith('extra:')) {
+          extraBuckets[rawKey.trim()] = normalized;
+        } else {
+          buckets[mapped] = normalized;
+        }
+      }
+    }
+  }
+
   return {
     email,
     planTier,
@@ -260,10 +283,16 @@ export function mergeObservationIntoStore(store, observation) {
     }
   } else if (observation.accountId) {
     target = next.accounts.find((a) => a.id === observation.accountId);
+  } else if (next.activeEmail) {
+    target = next.accounts.find((a) => a.email && a.email.toLowerCase() === next.activeEmail.toLowerCase());
+  }
+
+  if (!target && next.accounts.length > 0) {
+    target = next.accounts[0];
   }
 
   if (!target) {
-    throw new Error('观测数据缺少账号邮箱或 ID，无法匹配目标账号');
+    throw new Error('观测数据缺少账号邮箱或 ID，且本地无可用账号卡片');
   }
 
   if (observation.planTier) {

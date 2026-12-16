@@ -345,3 +345,62 @@ test('OneDrive multi-device sync merges per-bucket by newest observedAt without 
     fs.rmSync(syncDir, { recursive: true, force: true });
   }
 });
+
+test('real agy usage --json command.data.groups payload (with 3p-* and no email) parses all 4 buckets cleanly', () => {
+  const realPayload = {
+    conversation_id: '',
+    status: 'SUCCESS',
+    command: {
+      name: 'usage',
+      data: {
+        groups: [
+          {
+            name: 'Gemini Models',
+            buckets: [
+              { id: 'gemini-weekly', window: 'weekly', remaining_fraction: 0.083287, reset_time: '2026-12-19T05:16:31Z' },
+              { id: 'gemini-5h', window: '5h', remaining_fraction: 0.914216, reset_time: '2026-12-16T20:52:44Z' },
+            ],
+          },
+          {
+            name: 'Claude and GPT models',
+            buckets: [
+              { id: '3p-weekly', window: 'weekly', remaining_fraction: 0.522801, reset_time: '2026-12-19T08:20:58Z' },
+              { id: '3p-5h', window: '5h', remaining_fraction: 1 },
+            ],
+          },
+        ],
+      },
+    },
+  };
+
+  const obs = extractSanitizedObservation(realPayload, 'cli_usage', '2026-12-16T15:54:00.000Z');
+  assert.equal(obs.email, null);
+  assert.equal(Object.keys(obs.buckets).length, 4);
+  assert.equal(obs.buckets.gemini_weekly.remainingFraction, 0.083287);
+  assert.equal(obs.buckets.gemini_5h.remainingFraction, 0.914216);
+  assert.equal(obs.buckets.claude_gpt_weekly.remainingFraction, 0.522801);
+  assert.equal(obs.buckets.claude_gpt_5h.remainingFraction, 1);
+
+  // Merging without email defaults cleanly to first account (or explicit targetAccountId) without throwing
+  const store = createInitialStore();
+  const { store: merged, account, updatedCount } = mergeObservationIntoStore(store, obs);
+  assert.equal(updatedCount, 4);
+  assert.equal(account.id, 'acct-1');
+  assert.equal(merged.accounts[0].buckets.claude_gpt_5h.remainingFraction, 1);
+  assert.equal(merged.accounts[0].buckets.gemini_weekly.remainingFraction, 0.083287);
+});
+
+test('Chinese device names produce distinct non-colliding deviceIds', () => {
+  const dirA = fs.mkdtempSync(path.join(os.tmpdir(), 'qd-cn-a-'));
+  const dirB = fs.mkdtempSync(path.join(os.tmpdir(), 'qd-cn-b-'));
+  try {
+    const cfgA = writeSyncConfig(dirA, { syncDir: dirA, deviceName: '家里电脑' });
+    const cfgB = writeSyncConfig(dirB, { syncDir: dirB, deviceName: '公司电脑' });
+    assert.notEqual(cfgA.deviceId, 'device');
+    assert.notEqual(cfgB.deviceId, 'device');
+    assert.notEqual(cfgA.deviceId, cfgB.deviceId);
+  } finally {
+    fs.rmSync(dirA, { recursive: true, force: true });
+    fs.rmSync(dirB, { recursive: true, force: true });
+  }
+});

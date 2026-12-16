@@ -236,7 +236,9 @@ registerAppTool(
   {
     title: 'Sync Active CLI Usage',
     description: 'Execute official `agy usage --json` for the currently signed-in CLI account.',
-    inputSchema: z.object({}),
+    inputSchema: z.object({
+      targetAccountId: z.string().optional().describe('Optional target account card ID when CLI JSON omits email'),
+    }),
     annotations: { readOnlyHint: true },
     _meta: {
       ui: {
@@ -244,7 +246,7 @@ registerAppTool(
       },
     },
   },
-  async () => {
+  async (args = {}) => {
     const agyBin = resolveAgyExecutable();
     const nowIso = new Date().toISOString();
     const store = readStore(DATA_DIR);
@@ -260,7 +262,12 @@ registerAppTool(
         throw new Error((stderr || '').trim() || 'agy usage --json 返回空输出');
       }
       const parsed = JSON.parse(text);
-      const { store: updated, account, updatedCount } = recordObservation(DATA_DIR, parsed, 'cli_usage');
+      const { store: updated, account, updatedCount } = recordObservation(
+        DATA_DIR,
+        parsed,
+        'cli_usage',
+        args?.targetAccountId || null,
+      );
       return wrapAppResult(
         `已从官方 CLI 同步 ${account.alias}（${updatedCount} 项配额）。`,
         buildStatePayload({
@@ -269,7 +276,7 @@ registerAppTool(
             ok: true,
             accountId: account.id,
             updatedCount,
-            message: `已同步当前登录账号（更新 ${updatedCount} 个额度池）`,
+            message: `已同步到「${account.alias}」（更新 ${updatedCount} 个额度池）`,
           },
         }),
       );

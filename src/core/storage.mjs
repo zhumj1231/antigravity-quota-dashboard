@@ -91,12 +91,20 @@ export function hashEmail(email) {
 }
 
 function sanitizeDeviceId(raw) {
-  const cleaned = String(raw || os.hostname() || 'device')
-    .trim()
+  const str = String(raw || '').trim();
+  const ascii = str
     .toLowerCase()
     .replace(/[^a-z0-9_-]+/g, '-')
     .replace(/^-+|-+$/g, '');
-  return cleaned || 'device';
+  if (ascii && ascii !== 'device') return ascii;
+  const hostAscii = String(os.hostname() || 'pc')
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, '-')
+    .replace(/^-+|-+$/g, '') || 'pc';
+  const suffix = str
+    ? crypto.createHash('sha256').update(str).digest('hex').slice(0, 6)
+    : 'default';
+  return `${hostAscii}-${suffix}`;
 }
 
 export function detectSuggestedOneDriveDir() {
@@ -286,8 +294,11 @@ export function pullFromSyncDir(dataDir, currentStore = null) {
   };
 }
 
-export function recordObservation(dataDir, rawPayload, source = 'statusline') {
+export function recordObservation(dataDir, rawPayload, source = 'statusline', targetAccountId = null) {
   const observation = extractSanitizedObservation(rawPayload, source);
+  if (!observation.email && targetAccountId) {
+    observation.accountId = targetAccountId;
+  }
   const current = readStore(dataDir);
   const { store, account, updatedCount } = mergeObservationIntoStore(current, observation);
   store.lastSyncAttemptAt = observation.observedAt;
