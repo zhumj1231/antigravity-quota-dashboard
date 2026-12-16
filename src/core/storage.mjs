@@ -236,6 +236,7 @@ export function exportDeviceSnapshotToSyncDir(dataDir, store) {
       email: a.email ? (cfg.maskEmailInSync ? maskEmail(a.email) : a.email) : null,
       emailHash: a.emailHash || hashEmail(a.email),
       planTier: a.planTier || null,
+      region: a.region || null,
       lastObservedAt: a.lastObservedAt || null,
       lastSource: a.lastSource || null,
       lastDevice: a.lastDevice || cfg.deviceName,

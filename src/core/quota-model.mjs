@@ -239,12 +239,13 @@ export function createInitialStore() {
   };
 }
 
-export function createEmptyAccount({ id, alias, email = null, planTier = null } = {}) {
+export function createEmptyAccount({ id, alias = null, email = null, planTier = null, region = null } = {}) {
   return {
     id: id || `acct-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
-    alias: alias || '未命名账号',
+    alias: alias || null,
     email: email ? email.trim().toLowerCase() : null,
     planTier: planTier || null,
+    region: region || null,
     lastObservedAt: null,
     lastSource: null,
     buckets: {
@@ -551,6 +552,9 @@ export function mergeDeviceSnapshotIntoStore(localStore, remoteSnapshot, emailHa
     if (rAcct.planTier && !target.planTier) {
       target.planTier = rAcct.planTier;
     }
+    if (rAcct.region && !target.region) {
+      target.region = rAcct.region;
+    }
     if (rAcct.alias && (!target.alias || target.alias.startsWith('账号 #')) && !target.lastObservedAt) {
       target.alias = rAcct.alias;
     }
@@ -815,9 +819,10 @@ export function createSimulationStore(nowMs = Date.now()) {
     accounts: [
       {
         id: 'sim-1',
-        alias: '主力号 · 正常/低额度混用',
+        alias: null,
         email: 'alpha.pro@example.com',
         planTier: 'Pro',
+        region: '美区',
         lastObservedAt: iso(-2 * min),
         lastSource: 'simulated',
         buckets: {
@@ -858,9 +863,10 @@ export function createSimulationStore(nowMs = Date.now()) {
       },
       {
         id: 'sim-2',
-        alias: '备用号 · 耗尽与过期待确认',
+        alias: null,
         email: 'beta.backup@example.com',
         planTier: 'Pro',
+        region: '日区',
         lastObservedAt: iso(-7 * hr),
         lastSource: 'simulated',
         buckets: {
@@ -894,9 +900,10 @@ export function createSimulationStore(nowMs = Date.now()) {
       },
       {
         id: 'sim-3',
-        alias: '三号机 · 部分更新与全满',
+        alias: null,
         email: 'gamma.work@example.com',
         planTier: 'Pro',
+        region: '新加坡',
         lastObservedAt: iso(-12 * min),
         lastSource: 'simulated',
         buckets: {

@@ -72,19 +72,24 @@ const controller = createDashboardController(rootEl, {
     const normEmail = typeof args.email === 'string' && args.email.trim()
       ? args.email.trim().toLowerCase()
       : null;
+    const normRegion = typeof args.region === 'string' && args.region.trim()
+      ? args.region.trim()
+      : null;
 
     let target = args.id ? store.accounts.find((a) => a.id === args.id) : null;
     if (!target) {
       target = createEmptyAccount({
-        alias: (args.alias || '').trim() || `账号 #${store.accounts.length + 1}`,
+        alias: (args.alias || '').trim() || null,
         email: normEmail,
         planTier: (args.planTier || '').trim() || 'Pro',
+        region: normRegion,
       });
       store.accounts.push(target);
     } else {
-      if (typeof args.alias === 'string' && args.alias.trim()) target.alias = args.alias.trim();
+      if (args.alias !== undefined) target.alias = args.alias?.trim() || null;
       if (args.email !== undefined) target.email = normEmail;
       if (args.planTier !== undefined) target.planTier = args.planTier?.trim() || null;
+      if (args.region !== undefined) target.region = normRegion;
     }
     return { store: saveLocalStore(store) };
   },

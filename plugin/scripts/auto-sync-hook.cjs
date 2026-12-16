@@ -193,12 +193,13 @@ function createInitialStore() {
     ]
   };
 }
-function createEmptyAccount({ id, alias, email = null, planTier = null } = {}) {
+function createEmptyAccount({ id, alias = null, email = null, planTier = null, region = null } = {}) {
   return {
     id: id || `acct-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
-    alias: alias || "\u672A\u547D\u540D\u8D26\u53F7",
+    alias: alias || null,
     email: email ? email.trim().toLowerCase() : null,
     planTier: planTier || null,
+    region: region || null,
     lastObservedAt: null,
     lastSource: null,
     buckets: {
@@ -460,6 +461,7 @@ function exportDeviceSnapshotToSyncDir(dataDir, store) {
       email: a.email ? cfg.maskEmailInSync ? maskEmail(a.email) : a.email : null,
       emailHash: a.emailHash || hashEmail(a.email),
       planTier: a.planTier || null,
+      region: a.region || null,
       lastObservedAt: a.lastObservedAt || null,
       lastSource: a.lastSource || null,
       lastDevice: a.lastDevice || cfg.deviceName,

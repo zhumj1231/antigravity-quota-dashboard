@@ -314,9 +314,10 @@ registerAppTool(
     inputSchema: z.object({
       action: z.enum(['upsert', 'delete']).default('upsert'),
       id: z.string().optional(),
-      alias: z.string().optional(),
+      alias: z.string().nullable().optional(),
       email: z.string().nullable().optional(),
       planTier: z.string().nullable().optional(),
+      region: z.string().nullable().optional(),
     }),
     _meta: {
       ui: {
@@ -338,18 +339,22 @@ registerAppTool(
     const normEmail = typeof args.email === 'string' && args.email.trim()
       ? args.email.trim().toLowerCase()
       : null;
+    const normRegion = typeof args.region === 'string' && args.region.trim()
+      ? args.region.trim()
+      : null;
 
     let target = args.id ? store.accounts.find((a) => a.id === args.id) : null;
     if (!target) {
       target = createEmptyAccount({
-        alias: (args.alias || '').trim() || `账号 #${store.accounts.length + 1}`,
+        alias: (args.alias || '').trim() || null,
         email: normEmail,
         planTier: (args.planTier || '').trim() || 'Pro',
+        region: normRegion,
       });
       store.accounts.push(target);
     } else {
-      if (typeof args.alias === 'string' && args.alias.trim()) {
-        target.alias = args.alias.trim();
+      if (args.alias !== undefined) {
+        target.alias = args.alias && args.alias.trim() ? args.alias.trim() : null;
       }
       if (args.email !== undefined) {
         target.email = normEmail;
@@ -357,10 +362,13 @@ registerAppTool(
       if (args.planTier !== undefined) {
         target.planTier = args.planTier && args.planTier.trim() ? args.planTier.trim() : null;
       }
+      if (args.region !== undefined) {
+        target.region = normRegion;
+      }
     }
 
     writeStore(DATA_DIR, store);
-    return wrapAppResult(`已保存账号 ${target.alias}。`, buildStatePayload());
+    return wrapAppResult(`已保存账号 ${target.email || target.id}。`, buildStatePayload());
   },
 );
 

@@ -36846,12 +36846,13 @@ function createInitialStore() {
     ]
   };
 }
-function createEmptyAccount({ id, alias, email: email3 = null, planTier = null } = {}) {
+function createEmptyAccount({ id, alias = null, email: email3 = null, planTier = null, region = null } = {}) {
   return {
     id: id || `acct-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
-    alias: alias || "\u672A\u547D\u540D\u8D26\u53F7",
+    alias: alias || null,
     email: email3 ? email3.trim().toLowerCase() : null,
     planTier: planTier || null,
+    region: region || null,
     lastObservedAt: null,
     lastSource: null,
     buckets: {
@@ -37100,6 +37101,9 @@ function mergeDeviceSnapshotIntoStore(localStore, remoteSnapshot, emailHashFn = 
     }
     if (rAcct.planTier && !target.planTier) {
       target.planTier = rAcct.planTier;
+    }
+    if (rAcct.region && !target.region) {
+      target.region = rAcct.region;
     }
     if (rAcct.alias && (!target.alias || target.alias.startsWith("\u8D26\u53F7 #")) && !target.lastObservedAt) {
       target.alias = rAcct.alias;
@@ -37479,6 +37483,7 @@ function exportDeviceSnapshotToSyncDir(dataDir, store) {
       email: a.email ? cfg.maskEmailInSync ? maskEmail(a.email) : a.email : null,
       emailHash: a.emailHash || hashEmail(a.email),
       planTier: a.planTier || null,
+      region: a.region || null,
       lastObservedAt: a.lastObservedAt || null,
       lastSource: a.lastSource || null,
       lastDevice: a.lastDevice || cfg.deviceName,
@@ -37906,9 +37911,10 @@ j(
     inputSchema: external_exports.object({
       action: external_exports.enum(["upsert", "delete"]).default("upsert"),
       id: external_exports.string().optional(),
-      alias: external_exports.string().optional(),
+      alias: external_exports.string().nullable().optional(),
       email: external_exports.string().nullable().optional(),
-      planTier: external_exports.string().nullable().optional()
+      planTier: external_exports.string().nullable().optional(),
+      region: external_exports.string().nullable().optional()
     }),
     _meta: {
       ui: {
@@ -37927,17 +37933,19 @@ j(
       return wrapAppResult("\u5DF2\u5220\u9664\u8D26\u53F7\u5361\u7247\u3002", buildStatePayload());
     }
     const normEmail = typeof args.email === "string" && args.email.trim() ? args.email.trim().toLowerCase() : null;
+    const normRegion = typeof args.region === "string" && args.region.trim() ? args.region.trim() : null;
     let target = args.id ? store.accounts.find((a) => a.id === args.id) : null;
     if (!target) {
       target = createEmptyAccount({
-        alias: (args.alias || "").trim() || `\u8D26\u53F7 #${store.accounts.length + 1}`,
+        alias: (args.alias || "").trim() || null,
         email: normEmail,
-        planTier: (args.planTier || "").trim() || "Pro"
+        planTier: (args.planTier || "").trim() || "Pro",
+        region: normRegion
       });
       store.accounts.push(target);
     } else {
-      if (typeof args.alias === "string" && args.alias.trim()) {
-        target.alias = args.alias.trim();
+      if (args.alias !== void 0) {
+        target.alias = args.alias && args.alias.trim() ? args.alias.trim() : null;
       }
       if (args.email !== void 0) {
         target.email = normEmail;
@@ -37945,9 +37953,12 @@ j(
       if (args.planTier !== void 0) {
         target.planTier = args.planTier && args.planTier.trim() ? args.planTier.trim() : null;
       }
+      if (args.region !== void 0) {
+        target.region = normRegion;
+      }
     }
     writeStore(DATA_DIR, store);
-    return wrapAppResult(`\u5DF2\u4FDD\u5B58\u8D26\u53F7 ${target.alias}\u3002`, buildStatePayload());
+    return wrapAppResult(`\u5DF2\u4FDD\u5B58\u8D26\u53F7 ${target.email || target.id}\u3002`, buildStatePayload());
   }
 );
 j(

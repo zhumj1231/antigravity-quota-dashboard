@@ -103,6 +103,12 @@ export function createDashboardController(rootEl, adapter) {
     `;
   }
 
+  function getAccountLabel(acct, index) {
+    if (acct?.email) return state.showFullEmails ? acct.email : maskEmail(acct.email);
+    if (acct?.displayEmail) return acct.displayEmail;
+    return `未绑定账号 #${index + 1}`;
+  }
+
   function renderAccountCard(acct, activeEmail, nowMs) {
     const isActive = Boolean(activeEmail && acct.email && activeEmail.toLowerCase() === acct.email.toLowerCase());
     const isAutoSyncTarget =
@@ -123,13 +129,13 @@ export function createDashboardController(rootEl, adapter) {
       <article class="qd-card ${isActive ? 'qd-card-active' : ''}" data-account-id="${esc(acct.id)}">
         <div class="qd-card-head">
           <div>
-            <h2 class="qd-acct-alias">${esc(acct.alias || '未命名账号')}</h2>
+            ${emailDisplay
+              ? `<h2 class="qd-acct-alias qd-mono" style="font-size:13.5px;">${esc(emailDisplay)}</h2>`
+              : `<button class="qd-btn qd-btn-sm qd-btn-warn" data-action="edit-account" data-id="${esc(acct.id)}" ${state.simulation ? 'disabled' : ''}>✉ 点击绑定邮箱</button>`}
             <div class="qd-acct-meta">
-              ${emailDisplay
-                ? `<span class="qd-mono" style="font-weight:600;color:var(--qd-text);">${esc(emailDisplay)}</span>`
-                : `<button class="qd-btn qd-btn-sm qd-btn-warn" data-action="edit-account" data-id="${esc(acct.id)}" ${state.simulation ? 'disabled' : ''}>✉ 点击绑定邮箱</button>`}
-              ${hasEmail ? `<button class="qd-btn qd-btn-sm" data-action="toggle-email" data-id="${esc(acct.id)}" title="切换邮箱显示">${revealed ? '脱敏' : '明文'}</button>` : ''}
               ${acct.planTier ? `<span class="qd-pill qd-pill-accent">${esc(acct.planTier)}</span>` : ''}
+              ${acct.region ? `<span class="qd-pill">${esc(acct.region)}</span>` : ''}
+              ${hasEmail ? `<button class="qd-btn qd-btn-sm" data-action="toggle-email" data-id="${esc(acct.id)}" title="切换邮箱显示">${revealed ? '脱敏' : '明文'}</button>` : ''}
               ${isActive ? `<span class="qd-pill qd-pill-green">当前会话</span>` : ''}
               ${isAutoSyncTarget ? `<span class="qd-pill qd-pill-green" title="每次对话结束后（限流 5 分钟）自动后台同步到这张卡并写入 OneDrive">自动同步中</span>` : ''}
             </div>
@@ -170,18 +176,27 @@ export function createDashboardController(rootEl, adapter) {
             </div>
             <form id="qd-account-form">
               <div class="qd-field">
-                <label>显示别名 / 备注</label>
-                <input class="qd-input" name="alias" required value="${esc(acct?.alias || '')}" placeholder="例如：账号 #1（主力 Pro）" />
-              </div>
-              <div class="qd-field">
-                <label>Google 邮箱（默认脱敏展示，仅本地保存）</label>
-                <input class="qd-input" name="email" type="email" value="${esc(acct?.email || '')}" placeholder="example@gmail.com" />
+                <label>Google 邮箱（直接作为卡片标题展示，仅本地保存）</label>
+                <input class="qd-input" name="email" type="email" required value="${esc(acct?.email || '')}" placeholder="example@gmail.com" />
               </div>
               <div class="qd-field">
                 <label>订阅套餐</label>
                 <select class="qd-select" name="planTier">
                   ${['Pro', 'Ultra', 'Plus', 'Free', '未知'].map((t) => `<option value="${t}" ${(acct?.planTier || 'Pro') === t ? 'selected' : ''}>${t}</option>`).join('')}
                 </select>
+              </div>
+              <div class="qd-field">
+                <label>账号归属地（与 Pro 平级展示；官方 CLI 不暴露地区信息，可手动标注）</label>
+                <input class="qd-input" name="region" list="qd-region-options" value="${esc(acct?.region || '')}" placeholder="例如：美区 / 日区 / 新加坡 / 港区 / 土区" />
+                <datalist id="qd-region-options">
+                  <option value="美区"></option>
+                  <option value="日区"></option>
+                  <option value="新加坡"></option>
+                  <option value="港区"></option>
+                  <option value="台区"></option>
+                  <option value="英区"></option>
+                  <option value="土区"></option>
+                </datalist>
               </div>
               <div class="qd-modal-actions">
                 ${acct && store.accounts.length > 1 ? `<button type="button" class="qd-btn qd-btn-danger" data-action="delete-account" data-id="${esc(acct.id)}">删除卡片</button>` : ''}
@@ -197,11 +212,12 @@ export function createDashboardController(rootEl, adapter) {
     if (m.kind === 'quota') {
       const acct = store.accounts.find((a) => a.id === m.id);
       if (!acct) return '';
+      const idx = store.accounts.indexOf(acct);
       return `
         <div class="qd-modal-backdrop" data-action="close-modal">
           <div class="qd-modal">
             <div class="qd-modal-head">
-              <h3 class="qd-modal-title">手动更新额度 · ${esc(acct.alias)}</h3>
+              <h3 class="qd-modal-title">手动更新额度 · ${esc(getAccountLabel(acct, idx))}</h3>
               <button class="qd-btn qd-btn-sm" data-action="close-modal">关闭</button>
             </div>
             <div class="qd-subtitle">参考客户端 Models / View Usage 页面录入；留空则保持原值不覆盖。重置时间支持相对格式（如 <code>3h 20m</code>、<code>4d 5h</code>）或绝对时间（<code>2026-12-13 18:00</code>）。</div>
@@ -257,7 +273,7 @@ export function createDashboardController(rootEl, adapter) {
               <div class="qd-field">
                 <label>若 JSON 不含邮箱，写入到目标账号：</label>
                 <select class="qd-select" name="targetAccountId">
-                  ${store.accounts.map((a) => `<option value="${esc(a.id)}">${esc(a.alias)} (${esc(maskEmail(a.email))})</option>`).join('')}
+                  ${store.accounts.map((a, idx) => `<option value="${esc(a.id)}">${esc(getAccountLabel(a, idx))}${a.region ? ` · ${esc(a.region)}` : ''}</option>`).join('')}
                 </select>
               </div>
               <div class="qd-field">
@@ -320,7 +336,7 @@ export function createDashboardController(rootEl, adapter) {
               <div class="qd-field">
                 <label>本机自动同步目标卡片（切号时点目标卡片「⚡ 同步到此卡」也会自动切换）</label>
                 <select class="qd-select" name="activeAccountId">
-                  ${store.accounts.map((a) => `<option value="${esc(a.id)}" ${(cfg.activeAccountId || store.accounts[0]?.id) === a.id ? 'selected' : ''}>${esc(a.alias)} (${esc(maskEmail(a.email))})</option>`).join('')}
+                  ${store.accounts.map((a, idx) => `<option value="${esc(a.id)}" ${(cfg.activeAccountId || store.accounts[0]?.id) === a.id ? 'selected' : ''}>${esc(getAccountLabel(a, idx))}${a.region ? ` · ${esc(a.region)}` : ''}</option>`).join('')}
                 </select>
               </div>
               <div class="qd-modal-actions">
@@ -711,9 +727,9 @@ export function createDashboardController(rootEl, adapter) {
         const res = await adapter.upsertAccount({
           action: 'upsert',
           id: acctId,
-          alias: String(fd.get('alias') || '').trim(),
           email: String(fd.get('email') || '').trim() || null,
           planTier: String(fd.get('planTier') || '').trim() || null,
+          region: String(fd.get('region') || '').trim() || null,
         });
         applyPayload(res);
         state.modal = null;
