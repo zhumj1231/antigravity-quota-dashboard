@@ -12,6 +12,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
+  detectSignedInEmail,
   detectSuggestedOneDriveDir,
   exportDeviceSnapshotToSyncDir,
   getCliSettingsPath,
@@ -20,6 +21,7 @@ import {
   pullFromSyncDir,
   readStore,
   recordObservation,
+  resolveAgyExecutable,
   resolveDataDir,
   writeSyncConfig,
 } from './src/core/storage.mjs';
@@ -122,8 +124,9 @@ function main() {
     }
   }
 
-  // 5. Try one read-only `agy usage --json` sync if CLI is already signed in
+  // 5. Try one read-only `agy usage --json` + `agy login --status` sync if CLI is already signed in
   try {
+    const signedInEmail = detectSignedInEmail(agyBin);
     const stdout = execFileSync(agyBin, ['usage', '--json'], {
       timeout: 12000,
       windowsHide: true,
@@ -132,8 +135,11 @@ function main() {
     }).trim();
     if (stdout) {
       const parsed = JSON.parse(stdout);
+      if (signedInEmail && !parsed.email) {
+        parsed.email = signedInEmail;
+      }
       const { account, updatedCount } = recordObservation(dataDir, parsed, 'cli_usage');
-      console.log(`[5/5] 已自动同步当前 CLI 登录账号：${account.alias}（更新 ${updatedCount} 项）`);
+      console.log(`[5/5] 已自动识别并同步当前 CLI 登录账号：${account.email || account.id}（更新 ${updatedCount} 项）`);
     }
   } catch (err) {
     const msg = [err?.stderr, err?.message].filter(Boolean).join(' ').trim();

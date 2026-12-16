@@ -22,8 +22,7 @@ async function callServer(name, args = {}) {
 const controller = createDashboardController(rootEl, {
   mode: 'mcp',
   refreshLocal: () => callServer('get_dashboard_state', {}),
-  syncCli: (targetAccountId) =>
-    callServer('sync_cli_usage', targetAccountId ? { targetAccountId } : {}),
+  syncCli: () => callServer('sync_cli_usage', {}),
   upsertAccount: (args) => callServer('upsert_account', args),
   saveManualQuota: (args) => callServer('save_manual_quota', args),
   importSnapshotJson: (args) => callServer('import_snapshot_json', args),

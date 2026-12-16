@@ -23,12 +23,11 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
 ));
 
 // src/auto-sync-hook.mjs
-var import_node_child_process = require("node:child_process");
+var import_node_child_process2 = require("node:child_process");
 var import_node_fs2 = __toESM(require("node:fs"), 1);
-var import_node_os2 = __toESM(require("node:os"), 1);
-var import_node_path2 = __toESM(require("node:path"), 1);
 
 // src/core/storage.mjs
+var import_node_child_process = require("node:child_process");
 var import_node_crypto = __toESM(require("node:crypto"), 1);
 var import_node_fs = __toESM(require("node:fs"), 1);
 var import_node_os = __toESM(require("node:os"), 1);
@@ -287,6 +286,32 @@ function mergeObservationIntoStore(store, observation) {
 }
 
 // src/core/storage.mjs
+function parseSignedInEmail(statusOutput) {
+  if (!statusOutput || typeof statusOutput !== "string") return null;
+  const m = statusOutput.match(/Signed in as\s+([^\s()]+@[^\s()]+)/i) || statusOutput.match(/([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})/);
+  return m ? m[1].trim().toLowerCase() : null;
+}
+function resolveAgyExecutable() {
+  if (process.platform === "win32") {
+    const localAppData = process.env.LOCALAPPDATA || import_node_path.default.join(import_node_os.default.homedir(), "AppData", "Local");
+    const candidate = import_node_path.default.join(localAppData, "agy", "bin", "agy.exe");
+    if (import_node_fs.default.existsSync(candidate)) return candidate;
+  }
+  return "agy";
+}
+function detectSignedInEmail(agyBin = resolveAgyExecutable()) {
+  try {
+    const out = (0, import_node_child_process.execFileSync)(agyBin, ["login", "--status"], {
+      timeout: 5e3,
+      windowsHide: true,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"]
+    });
+    return parseSignedInEmail(out);
+  } catch {
+    return null;
+  }
+}
 function resolveDataDir(explicitDir) {
   if (explicitDir && explicitDir.trim()) return import_node_path.default.resolve(explicitDir.trim());
   if (process.env.PLUGIN_DATA && process.env.PLUGIN_DATA.trim()) {
@@ -498,14 +523,6 @@ function recordObservation(dataDir, rawPayload, source = "statusline", targetAcc
 }
 
 // src/auto-sync-hook.mjs
-function resolveAgyBin() {
-  if (process.platform === "win32") {
-    const localAppData = process.env.LOCALAPPDATA || import_node_path2.default.join(import_node_os2.default.homedir(), "AppData", "Local");
-    const candidate = import_node_path2.default.join(localAppData, "agy", "bin", "agy.exe");
-    if (import_node_fs2.default.existsSync(candidate)) return candidate;
-  }
-  return "agy";
-}
 function allowAndExit() {
   process.stdout.write('{"decision":"allow"}\n');
   process.exit(0);
@@ -514,8 +531,9 @@ function runWorker(dataDir) {
   try {
     const cfg = readSyncConfig(dataDir);
     if (!cfg.autoSyncEnabled) process.exit(0);
-    const agyBin = resolveAgyBin();
-    const stdout = (0, import_node_child_process.execFileSync)(agyBin, ["usage", "--json"], {
+    const agyBin = resolveAgyExecutable();
+    const signedInEmail = detectSignedInEmail(agyBin);
+    const stdout = (0, import_node_child_process2.execFileSync)(agyBin, ["usage", "--json"], {
       timeout: 12e3,
       windowsHide: true,
       encoding: "utf8",
@@ -523,7 +541,10 @@ function runWorker(dataDir) {
     }).trim();
     if (stdout) {
       const parsed = JSON.parse(stdout);
-      recordObservation(dataDir, parsed, "cli_usage", cfg.activeAccountId || null);
+      if (signedInEmail && !parsed.email) {
+        parsed.email = signedInEmail;
+      }
+      recordObservation(dataDir, parsed, "cli_usage", signedInEmail ? null : cfg.activeAccountId || null);
     }
   } catch {
   }
@@ -568,7 +589,7 @@ function main() {
     writeSyncConfig(dataDir, { lastAutoSyncAt: (/* @__PURE__ */ new Date()).toISOString() });
     const scriptPath = process.argv[1];
     if (scriptPath && import_node_fs2.default.existsSync(scriptPath)) {
-      const child = (0, import_node_child_process.spawn)(
+      const child = (0, import_node_child_process2.spawn)(
         process.execPath,
         [scriptPath, "--run-worker", "--data-dir", dataDir],
         {

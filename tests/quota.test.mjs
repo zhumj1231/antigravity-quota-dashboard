@@ -19,6 +19,7 @@ import {
   exportDeviceSnapshotToSyncDir,
   inspectStatusLineConfig,
   installStatusLineCollector,
+  parseSignedInEmail,
   pullFromSyncDir,
   removeStatusLineCollector,
   writeStore,
@@ -425,4 +426,9 @@ test('auto-sync-hook.cjs returns allow quickly and respects throttle without blo
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
+});
+
+test('parseSignedInEmail extracts email from official agy login --status output', () => {
+  assert.equal(parseSignedInEmail('Signed in as developer@gmail.com (Google OAuth).\n'), 'developer@gmail.com');
+  assert.equal(parseSignedInEmail('Not signed in.'), null);
 });

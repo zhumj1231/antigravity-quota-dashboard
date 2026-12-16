@@ -7256,9 +7256,8 @@ var require_dist = __commonJS({
 });
 
 // src/server.mjs
-var import_node_child_process = require("node:child_process");
+var import_node_child_process2 = require("node:child_process");
 var import_node_fs2 = __toESM(require("node:fs"), 1);
-var import_node_os2 = __toESM(require("node:os"), 1);
 var import_node_path2 = __toESM(require("node:path"), 1);
 var import_node_util = require("node:util");
 
@@ -37302,10 +37301,37 @@ function parseResetInput(inputStr, nowMs = Date.now()) {
 }
 
 // src/core/storage.mjs
+var import_node_child_process = require("node:child_process");
 var import_node_crypto = __toESM(require("node:crypto"), 1);
 var import_node_fs = __toESM(require("node:fs"), 1);
 var import_node_os = __toESM(require("node:os"), 1);
 var import_node_path = __toESM(require("node:path"), 1);
+function parseSignedInEmail(statusOutput) {
+  if (!statusOutput || typeof statusOutput !== "string") return null;
+  const m = statusOutput.match(/Signed in as\s+([^\s()]+@[^\s()]+)/i) || statusOutput.match(/([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})/);
+  return m ? m[1].trim().toLowerCase() : null;
+}
+function resolveAgyExecutable() {
+  if (process.platform === "win32") {
+    const localAppData = process.env.LOCALAPPDATA || import_node_path.default.join(import_node_os.default.homedir(), "AppData", "Local");
+    const candidate = import_node_path.default.join(localAppData, "agy", "bin", "agy.exe");
+    if (import_node_fs.default.existsSync(candidate)) return candidate;
+  }
+  return "agy";
+}
+function detectSignedInEmail(agyBin = resolveAgyExecutable()) {
+  try {
+    const out = (0, import_node_child_process.execFileSync)(agyBin, ["login", "--status"], {
+      timeout: 5e3,
+      windowsHide: true,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"]
+    });
+    return parseSignedInEmail(out);
+  } catch {
+    return null;
+  }
+}
 function resolveDataDir(explicitDir) {
   if (explicitDir && explicitDir.trim()) return import_node_path.default.resolve(explicitDir.trim());
   if (process.env.PLUGIN_DATA && process.env.PLUGIN_DATA.trim()) {
@@ -37668,7 +37694,7 @@ function removeStatusLineCollector(cliSettingsPath = getCliSettingsPath()) {
 }
 
 // src/server.mjs
-var execFileAsync = (0, import_node_util.promisify)(import_node_child_process.execFile);
+var execFileAsync = (0, import_node_util.promisify)(import_node_child_process2.execFile);
 var APP_URI = "ui://quota-dashboard/app.html";
 function parseCliArgs(argv) {
   let dataDir = null;
@@ -37697,14 +37723,6 @@ var PLUGIN_ROOT = process.env.PLUGIN_ROOT || import_node_path2.default.resolve(i
 var DATA_DIR = resolveDataDir(cliArgs.dataDir);
 var HTML_PATH = process.env.QUOTA_DASHBOARD_HTML || cliArgs.htmlPath || import_node_path2.default.join(PLUGIN_ROOT, "ui", "app.html");
 var COLLECTOR_PATH = cliArgs.collectorPath || import_node_path2.default.join(PLUGIN_ROOT, "scripts", "collector.cjs");
-function resolveAgyExecutable() {
-  if (process.platform === "win32") {
-    const localAppData = process.env.LOCALAPPDATA || import_node_path2.default.join(import_node_os2.default.homedir(), "AppData", "Local");
-    const candidate = import_node_path2.default.join(localAppData, "agy", "bin", "agy.exe");
-    if (import_node_fs2.default.existsSync(candidate)) return candidate;
-  }
-  return "agy";
-}
 function buildStatePayload(extra = {}) {
   const pulled = extra.store ? { store: extra.store, syncSummary: pullFromSyncDir(DATA_DIR, extra.store).syncSummary } : pullFromSyncDir(DATA_DIR);
   const statusLineInfo = inspectStatusLineConfig(getCliSettingsPath());
@@ -37838,10 +37856,8 @@ j(
   "sync_cli_usage",
   {
     title: "Sync Active CLI Usage",
-    description: "Execute official `agy usage --json` for the currently signed-in CLI account.",
-    inputSchema: external_exports.object({
-      targetAccountId: external_exports.string().optional().describe("Optional target account card ID when CLI JSON omits email")
-    }),
+    description: "Execute official `agy usage --json` and `agy login --status` to automatically sync the signed-in account.",
+    inputSchema: external_exports.object({}),
     annotations: { readOnlyHint: true },
     _meta: {
       ui: {
@@ -37849,11 +37865,12 @@ j(
       }
     }
   },
-  async (args = {}) => {
+  async () => {
     const agyBin = resolveAgyExecutable();
     const nowIso = (/* @__PURE__ */ new Date()).toISOString();
     const store = readStore(DATA_DIR);
     try {
+      const signedInEmail = detectSignedInEmail(agyBin);
       const { stdout, stderr } = await execFileAsync(agyBin, ["usage", "--json"], {
         timeout: 12e3,
         windowsHide: true,
@@ -37864,21 +37881,24 @@ j(
         throw new Error((stderr || "").trim() || "agy usage --json \u8FD4\u56DE\u7A7A\u8F93\u51FA");
       }
       const parsed = JSON.parse(text);
+      if (signedInEmail && !parsed.email) {
+        parsed.email = signedInEmail;
+      }
       const { store: updated, account, updatedCount } = recordObservation(
         DATA_DIR,
         parsed,
-        "cli_usage",
-        args?.targetAccountId || null
+        "cli_usage"
       );
+      const label = account.email ? maskEmail(account.email) : account.id;
       return wrapAppResult(
-        `\u5DF2\u4ECE\u5B98\u65B9 CLI \u540C\u6B65 ${account.alias}\uFF08${updatedCount} \u9879\u914D\u989D\uFF09\u3002`,
+        `\u5DF2\u81EA\u52A8\u5F52\u5C5E\u5E76\u540C\u6B65 ${label}\uFF08${updatedCount} \u9879\u914D\u989D\uFF09\u3002`,
         buildStatePayload({
           store: updated,
           syncResult: {
             ok: true,
             accountId: account.id,
             updatedCount,
-            message: `\u5DF2\u540C\u6B65\u5230\u300C${account.alias}\u300D\uFF08\u66F4\u65B0 ${updatedCount} \u4E2A\u989D\u5EA6\u6C60\uFF09`
+            message: `\u5DF2\u81EA\u52A8\u8BC6\u522B\u5E76\u540C\u6B65 ${label}\uFF08\u66F4\u65B0 ${updatedCount} \u4E2A\u989D\u5EA6\u6C60\uFF09`
           }
         })
       );

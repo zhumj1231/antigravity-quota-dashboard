@@ -27,6 +27,7 @@ import {
   maskEmail,
 } from './core/quota-model.mjs';
 import {
+  detectSignedInEmail,
   detectSuggestedOneDriveDir,
   exportDeviceSnapshotToSyncDir,
   getCliSettingsPath,
@@ -38,6 +39,7 @@ import {
   readSyncConfig,
   recordObservation,
   removeStatusLineCollector,
+  resolveAgyExecutable,
   resolveDataDir,
   writeStore,
   writeSyncConfig,
@@ -79,15 +81,6 @@ const HTML_PATH =
   path.join(PLUGIN_ROOT, 'ui', 'app.html');
 const COLLECTOR_PATH =
   cliArgs.collectorPath || path.join(PLUGIN_ROOT, 'scripts', 'collector.cjs');
-
-function resolveAgyExecutable() {
-  if (process.platform === 'win32') {
-    const localAppData = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
-    const candidate = path.join(localAppData, 'agy', 'bin', 'agy.exe');
-    if (fs.existsSync(candidate)) return candidate;
-  }
-  return 'agy';
-}
 
 function buildStatePayload(extra = {}) {
   const pulled = extra.store
@@ -229,16 +222,14 @@ registerAppTool(
   },
 );
 
-// App-only: run official `agy usage --json` read-only check for currently signed-in CLI account
+// App-only: run official `agy usage --json` + `agy login --status` for automatic email attribution
 registerAppTool(
   server,
   'sync_cli_usage',
   {
     title: 'Sync Active CLI Usage',
-    description: 'Execute official `agy usage --json` for the currently signed-in CLI account.',
-    inputSchema: z.object({
-      targetAccountId: z.string().optional().describe('Optional target account card ID when CLI JSON omits email'),
-    }),
+    description: 'Execute official `agy usage --json` and `agy login --status` to automatically sync the signed-in account.',
+    inputSchema: z.object({}),
     annotations: { readOnlyHint: true },
     _meta: {
       ui: {
@@ -246,12 +237,13 @@ registerAppTool(
       },
     },
   },
-  async (args = {}) => {
+  async () => {
     const agyBin = resolveAgyExecutable();
     const nowIso = new Date().toISOString();
     const store = readStore(DATA_DIR);
 
     try {
+      const signedInEmail = detectSignedInEmail(agyBin);
       const { stdout, stderr } = await execFileAsync(agyBin, ['usage', '--json'], {
         timeout: 12000,
         windowsHide: true,
@@ -262,21 +254,24 @@ registerAppTool(
         throw new Error((stderr || '').trim() || 'agy usage --json 返回空输出');
       }
       const parsed = JSON.parse(text);
+      if (signedInEmail && !parsed.email) {
+        parsed.email = signedInEmail;
+      }
       const { store: updated, account, updatedCount } = recordObservation(
         DATA_DIR,
         parsed,
         'cli_usage',
-        args?.targetAccountId || null,
       );
+      const label = account.email ? maskEmail(account.email) : account.id;
       return wrapAppResult(
-        `已从官方 CLI 同步 ${account.alias}（${updatedCount} 项配额）。`,
+        `已自动归属并同步 ${label}（${updatedCount} 项配额）。`,
         buildStatePayload({
           store: updated,
           syncResult: {
             ok: true,
             accountId: account.id,
             updatedCount,
-            message: `已同步到「${account.alias}」（更新 ${updatedCount} 个额度池）`,
+            message: `已自动识别并同步 ${label}（更新 ${updatedCount} 个额度池）`,
           },
         }),
       );

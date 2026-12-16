@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -9,6 +10,35 @@ import {
   mergeDeviceSnapshotIntoStore,
   mergeObservationIntoStore,
 } from './quota-model.mjs';
+
+export function parseSignedInEmail(statusOutput) {
+  if (!statusOutput || typeof statusOutput !== 'string') return null;
+  const m = statusOutput.match(/Signed in as\s+([^\s()]+@[^\s()]+)/i) || statusOutput.match(/([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})/);
+  return m ? m[1].trim().toLowerCase() : null;
+}
+
+export function resolveAgyExecutable() {
+  if (process.platform === 'win32') {
+    const localAppData = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
+    const candidate = path.join(localAppData, 'agy', 'bin', 'agy.exe');
+    if (fs.existsSync(candidate)) return candidate;
+  }
+  return 'agy';
+}
+
+export function detectSignedInEmail(agyBin = resolveAgyExecutable()) {
+  try {
+    const out = execFileSync(agyBin, ['login', '--status'], {
+      timeout: 5000,
+      windowsHide: true,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    return parseSignedInEmail(out);
+  } catch {
+    return null;
+  }
+}
 
 export function resolveDataDir(explicitDir) {
   if (explicitDir && explicitDir.trim()) return path.resolve(explicitDir.trim());

@@ -151,7 +151,6 @@ export function createDashboardController(rootEl, adapter) {
         <div class="qd-card-foot">
           <span>最后观测: ${acct.lastObservedAt ? esc(formatLocalDateTime(acct.lastObservedAt)) : '—'} · ${esc(sourceText)}</span>
           <div class="qd-toolbar">
-            ${state.mode === 'mcp' ? `<button class="qd-btn qd-btn-sm qd-btn-primary" data-action="sync-cli-account" data-id="${esc(acct.id)}" ${state.busyAction || state.simulation ? 'disabled' : ''} title="将当前 agy CLI 额度同步到此卡片">⚡ 同步到此卡</button>` : ''}
             <button class="qd-btn qd-btn-sm" data-action="edit-quota" data-id="${esc(acct.id)}" ${state.simulation ? 'disabled title="模拟模式下禁止修改正式记录"' : ''}>手动更新</button>
             <button class="qd-btn qd-btn-sm" data-action="edit-account" data-id="${esc(acct.id)}" ${state.simulation ? 'disabled title="模拟模式下禁止修改正式记录"' : ''}>编辑账号</button>
           </div>
@@ -330,14 +329,8 @@ export function createDashboardController(rootEl, adapter) {
               </div>
               <div class="qd-field">
                 <label style="display:inline-flex;align-items:center;gap:6px;font-weight:400;">
-                  <input type="checkbox" name="autoSyncEnabled" ${cfg.autoSyncEnabled !== false ? 'checked' : ''} /> 对话结束后自动后台同步（Stop Hook，每 5 分钟最多 1 次，不阻塞对话）
+                  <input type="checkbox" name="autoSyncEnabled" ${cfg.autoSyncEnabled !== false ? 'checked' : ''} /> 对话结束后自动后台同步（通过 <code>agy login --status</code> 自动按邮箱归属，每 5 分钟最多 1 次）
                 </label>
-              </div>
-              <div class="qd-field">
-                <label>本机自动同步目标卡片（切号时点目标卡片「⚡ 同步到此卡」也会自动切换）</label>
-                <select class="qd-select" name="activeAccountId">
-                  ${store.accounts.map((a, idx) => `<option value="${esc(a.id)}" ${(cfg.activeAccountId || store.accounts[0]?.id) === a.id ? 'selected' : ''}>${esc(getAccountLabel(a, idx))}${a.region ? ` · ${esc(a.region)}` : ''}</option>`).join('')}
-                </select>
               </div>
               <div class="qd-modal-actions">
                 ${cfg.syncDir ? `<button type="button" class="qd-btn qd-btn-danger" data-action="disable-sync">停用同步</button>` : ''}
@@ -560,9 +553,9 @@ export function createDashboardController(rootEl, adapter) {
       });
       return;
     }
-    if ((action === 'sync-cli' || action === 'sync-cli-account') && adapter.syncCli) {
+    if (action === 'sync-cli' && adapter.syncCli) {
       await runAction('sync', async () => {
-        const res = await adapter.syncCli(action === 'sync-cli-account' ? id : undefined);
+        const res = await adapter.syncCli();
         applyPayload(res);
         if (res?.syncResult?.ok) {
           setNotice('info', res.syncResult.message);
@@ -788,7 +781,6 @@ export function createDashboardController(rootEl, adapter) {
       const deviceName = String(fd.get('deviceName') || '').trim();
       const maskEmailInSync = fd.get('maskEmailInSync') === 'on';
       const autoSyncEnabled = fd.get('autoSyncEnabled') === 'on';
-      const activeAccountId = String(fd.get('activeAccountId') || '').trim() || null;
       await runAction('sync-save', async () => {
         const res = await adapter.configureSyncFolder({
           action: 'save',
@@ -796,7 +788,6 @@ export function createDashboardController(rootEl, adapter) {
           deviceName,
           maskEmailInSync,
           autoSyncEnabled,
-          activeAccountId,
         });
         applyPayload(res);
         state.modal = null;

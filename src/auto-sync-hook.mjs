@@ -8,23 +8,14 @@
  */
 import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 import {
+  detectSignedInEmail,
   readSyncConfig,
   recordObservation,
+  resolveAgyExecutable,
   resolveDataDir,
   writeSyncConfig,
 } from './core/storage.mjs';
-
-function resolveAgyBin() {
-  if (process.platform === 'win32') {
-    const localAppData = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
-    const candidate = path.join(localAppData, 'agy', 'bin', 'agy.exe');
-    if (fs.existsSync(candidate)) return candidate;
-  }
-  return 'agy';
-}
 
 function allowAndExit() {
   process.stdout.write('{"decision":"allow"}\n');
@@ -36,7 +27,8 @@ function runWorker(dataDir) {
     const cfg = readSyncConfig(dataDir);
     if (!cfg.autoSyncEnabled) process.exit(0);
 
-    const agyBin = resolveAgyBin();
+    const agyBin = resolveAgyExecutable();
+    const signedInEmail = detectSignedInEmail(agyBin);
     const stdout = execFileSync(agyBin, ['usage', '--json'], {
       timeout: 12000,
       windowsHide: true,
@@ -46,7 +38,10 @@ function runWorker(dataDir) {
 
     if (stdout) {
       const parsed = JSON.parse(stdout);
-      recordObservation(dataDir, parsed, 'cli_usage', cfg.activeAccountId || null);
+      if (signedInEmail && !parsed.email) {
+        parsed.email = signedInEmail;
+      }
+      recordObservation(dataDir, parsed, 'cli_usage', signedInEmail ? null : (cfg.activeAccountId || null));
     }
   } catch {
     // Silent failure: never disturb user when CLI is offline or not signed in
