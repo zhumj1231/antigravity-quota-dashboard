@@ -1,0 +1,11 @@
+{
+  "quota-auto-sync": {
+    "Stop": [
+      {
+        "type": "command",
+        "command": "node ./scripts/auto-sync-hook.cjs",
+        "timeout": 5
+      }
+    ]
+  }
+}

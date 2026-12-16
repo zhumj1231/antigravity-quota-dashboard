@@ -70,5 +70,6 @@ async function buildSingleFileHtml(entry, outfile, title) {
 
 await buildNodeTarget('src/server.mjs', path.join(pluginDir, 'scripts', 'server.cjs'));
 await buildNodeTarget('src/collector.mjs', path.join(pluginDir, 'scripts', 'collector.cjs'));
+await buildNodeTarget('src/auto-sync-hook.mjs', path.join(pluginDir, 'scripts', 'auto-sync-hook.cjs'));
 await buildSingleFileHtml('src/ui/mcp-entry.js', path.join(pluginDir, 'ui', 'app.html'), 'Quota Dashboard');
 await buildSingleFileHtml('src/ui/web-entry.js', path.join(docsDir, 'index.html'), 'AGY 多账号额度看板');

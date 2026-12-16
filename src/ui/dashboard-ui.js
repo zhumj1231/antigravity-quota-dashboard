@@ -104,6 +104,11 @@ export function createDashboardController(rootEl, adapter) {
 
   function renderAccountCard(acct, activeEmail, nowMs) {
     const isActive = Boolean(activeEmail && acct.email && activeEmail.toLowerCase() === acct.email.toLowerCase());
+    const isAutoSyncTarget =
+      state.mode === 'mcp' &&
+      !state.simulation &&
+      state.syncConfig?.autoSyncEnabled !== false &&
+      state.syncConfig?.activeAccountId === acct.id;
     const revealed = state.revealedEmails.has(acct.id);
     const emailDisplay = acct.email
       ? (revealed ? acct.email : maskEmail(acct.email))
@@ -122,6 +127,7 @@ export function createDashboardController(rootEl, adapter) {
               ${acct.email ? `<button class="qd-btn qd-btn-sm" data-action="toggle-email" data-id="${esc(acct.id)}" title="切换邮箱显示">${revealed ? '隐藏' : '显示'}</button>` : ''}
               ${acct.planTier ? `<span class="qd-pill qd-pill-accent">${esc(acct.planTier)}</span>` : ''}
               ${isActive ? `<span class="qd-pill qd-pill-green">当前会话</span>` : ''}
+              ${isAutoSyncTarget ? `<span class="qd-pill qd-pill-green" title="每次对话结束后（限流 5 分钟）自动后台同步到这张卡并写入 OneDrive">自动同步中</span>` : ''}
             </div>
           </div>
           <span class="${pillClass(freshness.color)}" title="最后成功观测时间">${esc(freshness.label)}</span>
@@ -301,6 +307,17 @@ export function createDashboardController(rootEl, adapter) {
                 <label style="display:inline-flex;align-items:center;gap:6px;font-weight:400;">
                   <input type="checkbox" name="maskEmailInSync" ${cfg.maskEmailInSync !== false ? 'checked' : ''} /> 同步文件内脱敏邮箱（通过邮箱哈希跨机匹配，不写入明文邮箱）
                 </label>
+              </div>
+              <div class="qd-field">
+                <label style="display:inline-flex;align-items:center;gap:6px;font-weight:400;">
+                  <input type="checkbox" name="autoSyncEnabled" ${cfg.autoSyncEnabled !== false ? 'checked' : ''} /> 对话结束后自动后台同步（Stop Hook，每 5 分钟最多 1 次，不阻塞对话）
+                </label>
+              </div>
+              <div class="qd-field">
+                <label>本机自动同步目标卡片（切号时点目标卡片「⚡ 同步到此卡」也会自动切换）</label>
+                <select class="qd-select" name="activeAccountId">
+                  ${store.accounts.map((a) => `<option value="${esc(a.id)}" ${(cfg.activeAccountId || store.accounts[0]?.id) === a.id ? 'selected' : ''}>${esc(a.alias)} (${esc(maskEmail(a.email))})</option>`).join('')}
+                </select>
               </div>
               <div class="qd-modal-actions">
                 ${cfg.syncDir ? `<button type="button" class="qd-btn qd-btn-danger" data-action="disable-sync">停用同步</button>` : ''}
@@ -744,12 +761,16 @@ export function createDashboardController(rootEl, adapter) {
       const syncDir = String(fd.get('syncDir') || '').trim();
       const deviceName = String(fd.get('deviceName') || '').trim();
       const maskEmailInSync = fd.get('maskEmailInSync') === 'on';
+      const autoSyncEnabled = fd.get('autoSyncEnabled') === 'on';
+      const activeAccountId = String(fd.get('activeAccountId') || '').trim() || null;
       await runAction('sync-save', async () => {
         const res = await adapter.configureSyncFolder({
           action: 'save',
           syncDir: syncDir || null,
           deviceName,
           maskEmailInSync,
+          autoSyncEnabled,
+          activeAccountId,
         });
         applyPayload(res);
         state.modal = null;

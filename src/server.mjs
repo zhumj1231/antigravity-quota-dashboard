@@ -476,6 +476,8 @@ registerAppTool(
       syncDir: z.string().nullable().optional(),
       deviceName: z.string().optional(),
       maskEmailInSync: z.boolean().optional(),
+      autoSyncEnabled: z.boolean().optional(),
+      activeAccountId: z.string().nullable().optional(),
     }),
     _meta: {
       ui: {
@@ -493,6 +495,8 @@ registerAppTool(
         syncDir: args.syncDir,
         deviceName: args.deviceName,
         maskEmailInSync: args.maskEmailInSync,
+        autoSyncEnabled: args.autoSyncEnabled,
+        activeAccountId: args.activeAccountId,
       });
       const current = readStore(DATA_DIR);
       if (nextCfg.syncDir) {

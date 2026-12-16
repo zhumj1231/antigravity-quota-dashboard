@@ -37398,29 +37398,39 @@ function readSyncConfig(dataDir) {
     disabled: false,
     deviceId: sanitizeDeviceId(import_node_os.default.hostname()),
     deviceName: import_node_os.default.hostname() || "\u672C\u673A",
-    maskEmailInSync: true
+    maskEmailInSync: true,
+    autoSyncEnabled: true,
+    autoSyncIntervalMin: 5,
+    activeAccountId: null,
+    lastAutoSyncAt: null
   };
   if (!import_node_fs.default.existsSync(cfgPath)) return defaultCfg;
   try {
     const parsed = JSON.parse(import_node_fs.default.readFileSync(cfgPath, "utf8"));
+    const common = {
+      deviceId: sanitizeDeviceId(parsed.deviceId || parsed.deviceName || import_node_os.default.hostname()),
+      deviceName: typeof parsed.deviceName === "string" && parsed.deviceName.trim() ? parsed.deviceName.trim() : import_node_os.default.hostname() || "\u672C\u673A",
+      maskEmailInSync: parsed.maskEmailInSync !== false,
+      autoSyncEnabled: parsed.autoSyncEnabled !== false,
+      autoSyncIntervalMin: typeof parsed.autoSyncIntervalMin === "number" && parsed.autoSyncIntervalMin >= 1 ? parsed.autoSyncIntervalMin : 5,
+      activeAccountId: typeof parsed.activeAccountId === "string" && parsed.activeAccountId.trim() ? parsed.activeAccountId.trim() : null,
+      lastAutoSyncAt: typeof parsed.lastAutoSyncAt === "string" ? parsed.lastAutoSyncAt : null
+    };
     if (parsed.disabled) {
       return {
         ...defaultCfg,
+        ...common,
         syncDir: null,
         autoDiscovered: false,
-        disabled: true,
-        deviceId: sanitizeDeviceId(parsed.deviceId || parsed.deviceName || import_node_os.default.hostname()),
-        deviceName: typeof parsed.deviceName === "string" && parsed.deviceName.trim() ? parsed.deviceName.trim() : import_node_os.default.hostname() || "\u672C\u673A",
-        maskEmailInSync: parsed.maskEmailInSync !== false
+        disabled: true
       };
     }
     return {
+      ...defaultCfg,
+      ...common,
       syncDir: typeof parsed.syncDir === "string" && parsed.syncDir.trim() ? parsed.syncDir.trim() : null,
       autoDiscovered: false,
-      disabled: false,
-      deviceId: sanitizeDeviceId(parsed.deviceId || parsed.deviceName || import_node_os.default.hostname()),
-      deviceName: typeof parsed.deviceName === "string" && parsed.deviceName.trim() ? parsed.deviceName.trim() : import_node_os.default.hostname() || "\u672C\u673A",
-      maskEmailInSync: parsed.maskEmailInSync !== false
+      disabled: false
     };
   } catch {
     return defaultCfg;
@@ -37434,10 +37444,14 @@ function writeSyncConfig(dataDir, patch) {
   const explicitlyDisabled = patch.syncDir === null || patch.syncDir === "";
   const next = {
     syncDir: explicitlyDisabled ? null : patch.syncDir !== void 0 ? import_node_path.default.resolve(String(patch.syncDir).trim()) : current.syncDir,
-    disabled: explicitlyDisabled,
+    disabled: patch.syncDir !== void 0 ? explicitlyDisabled : current.disabled,
     deviceName: nextDeviceName,
     deviceId: sanitizeDeviceId(patch.deviceId || nextDeviceName || current.deviceId),
-    maskEmailInSync: patch.maskEmailInSync !== void 0 ? Boolean(patch.maskEmailInSync) : current.maskEmailInSync
+    maskEmailInSync: patch.maskEmailInSync !== void 0 ? Boolean(patch.maskEmailInSync) : current.maskEmailInSync,
+    autoSyncEnabled: patch.autoSyncEnabled !== void 0 ? Boolean(patch.autoSyncEnabled) : current.autoSyncEnabled,
+    autoSyncIntervalMin: typeof patch.autoSyncIntervalMin === "number" && patch.autoSyncIntervalMin >= 1 ? patch.autoSyncIntervalMin : current.autoSyncIntervalMin,
+    activeAccountId: patch.activeAccountId !== void 0 ? patch.activeAccountId : current.activeAccountId,
+    lastAutoSyncAt: patch.lastAutoSyncAt !== void 0 ? patch.lastAutoSyncAt : current.lastAutoSyncAt
   };
   const cfgPath = getSyncConfigPath(dataDir);
   const tmpPath = `${cfgPath}.tmp.${process.pid}`;
@@ -37546,6 +37560,15 @@ function recordObservation(dataDir, rawPayload, source = "statusline", targetAcc
   store.lastSyncStatus = source === "cli_usage" ? "synced" : "observed";
   store.lastSyncMessage = source === "cli_usage" ? `\u5DF2\u901A\u8FC7\u5B98\u65B9 CLI /usage \u540C\u6B65 ${account.alias || "\u5F53\u524D\u8D26\u53F7"}\uFF08\u66F4\u65B0 ${updatedCount} \u9879\uFF09` : `\u5DF2\u8BB0\u5F55 ${source} \u5FEB\u7167\uFF08\u66F4\u65B0 ${updatedCount} \u9879\uFF09`;
   writeStore(dataDir, store);
+  if (account?.id && (source === "cli_usage" || source === "statusline")) {
+    try {
+      writeSyncConfig(dataDir, {
+        activeAccountId: account.id,
+        lastAutoSyncAt: observation.observedAt
+      });
+    } catch {
+    }
+  }
   return { store, account, updatedCount };
 }
 var COLLECTOR_MARKER = "quota-dashboard";
@@ -38027,7 +38050,9 @@ j(
       action: external_exports.enum(["inspect", "save", "disable", "sync_now"]),
       syncDir: external_exports.string().nullable().optional(),
       deviceName: external_exports.string().optional(),
-      maskEmailInSync: external_exports.boolean().optional()
+      maskEmailInSync: external_exports.boolean().optional(),
+      autoSyncEnabled: external_exports.boolean().optional(),
+      activeAccountId: external_exports.string().nullable().optional()
     }),
     _meta: {
       ui: {
@@ -38044,7 +38069,9 @@ j(
       const nextCfg = writeSyncConfig(DATA_DIR, {
         syncDir: args.syncDir,
         deviceName: args.deviceName,
-        maskEmailInSync: args.maskEmailInSync
+        maskEmailInSync: args.maskEmailInSync,
+        autoSyncEnabled: args.autoSyncEnabled,
+        activeAccountId: args.activeAccountId
       });
       const current = readStore(DATA_DIR);
       if (nextCfg.syncDir) {

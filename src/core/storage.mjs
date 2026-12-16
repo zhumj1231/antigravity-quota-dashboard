@@ -134,32 +134,47 @@ export function readSyncConfig(dataDir) {
     deviceId: sanitizeDeviceId(os.hostname()),
     deviceName: os.hostname() || '本机',
     maskEmailInSync: true,
+    autoSyncEnabled: true,
+    autoSyncIntervalMin: 5,
+    activeAccountId: null,
+    lastAutoSyncAt: null,
   };
   if (!fs.existsSync(cfgPath)) return defaultCfg;
   try {
     const parsed = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
-    if (parsed.disabled) {
-      return {
-        ...defaultCfg,
-        syncDir: null,
-        autoDiscovered: false,
-        disabled: true,
-        deviceId: sanitizeDeviceId(parsed.deviceId || parsed.deviceName || os.hostname()),
-        deviceName: typeof parsed.deviceName === 'string' && parsed.deviceName.trim()
-          ? parsed.deviceName.trim()
-          : (os.hostname() || '本机'),
-        maskEmailInSync: parsed.maskEmailInSync !== false,
-      };
-    }
-    return {
-      syncDir: typeof parsed.syncDir === 'string' && parsed.syncDir.trim() ? parsed.syncDir.trim() : null,
-      autoDiscovered: false,
-      disabled: false,
+    const common = {
       deviceId: sanitizeDeviceId(parsed.deviceId || parsed.deviceName || os.hostname()),
       deviceName: typeof parsed.deviceName === 'string' && parsed.deviceName.trim()
         ? parsed.deviceName.trim()
         : (os.hostname() || '本机'),
       maskEmailInSync: parsed.maskEmailInSync !== false,
+      autoSyncEnabled: parsed.autoSyncEnabled !== false,
+      autoSyncIntervalMin:
+        typeof parsed.autoSyncIntervalMin === 'number' && parsed.autoSyncIntervalMin >= 1
+          ? parsed.autoSyncIntervalMin
+          : 5,
+      activeAccountId:
+        typeof parsed.activeAccountId === 'string' && parsed.activeAccountId.trim()
+          ? parsed.activeAccountId.trim()
+          : null,
+      lastAutoSyncAt:
+        typeof parsed.lastAutoSyncAt === 'string' ? parsed.lastAutoSyncAt : null,
+    };
+    if (parsed.disabled) {
+      return {
+        ...defaultCfg,
+        ...common,
+        syncDir: null,
+        autoDiscovered: false,
+        disabled: true,
+      };
+    }
+    return {
+      ...defaultCfg,
+      ...common,
+      syncDir: typeof parsed.syncDir === 'string' && parsed.syncDir.trim() ? parsed.syncDir.trim() : null,
+      autoDiscovered: false,
+      disabled: false,
     };
   } catch {
     return defaultCfg;
@@ -179,11 +194,21 @@ export function writeSyncConfig(dataDir, patch) {
     syncDir: explicitlyDisabled
       ? null
       : (patch.syncDir !== undefined ? path.resolve(String(patch.syncDir).trim()) : current.syncDir),
-    disabled: explicitlyDisabled,
+    disabled: patch.syncDir !== undefined ? explicitlyDisabled : current.disabled,
     deviceName: nextDeviceName,
     deviceId: sanitizeDeviceId(patch.deviceId || nextDeviceName || current.deviceId),
     maskEmailInSync:
       patch.maskEmailInSync !== undefined ? Boolean(patch.maskEmailInSync) : current.maskEmailInSync,
+    autoSyncEnabled:
+      patch.autoSyncEnabled !== undefined ? Boolean(patch.autoSyncEnabled) : current.autoSyncEnabled,
+    autoSyncIntervalMin:
+      typeof patch.autoSyncIntervalMin === 'number' && patch.autoSyncIntervalMin >= 1
+        ? patch.autoSyncIntervalMin
+        : current.autoSyncIntervalMin,
+    activeAccountId:
+      patch.activeAccountId !== undefined ? patch.activeAccountId : current.activeAccountId,
+    lastAutoSyncAt:
+      patch.lastAutoSyncAt !== undefined ? patch.lastAutoSyncAt : current.lastAutoSyncAt,
   };
   const cfgPath = getSyncConfigPath(dataDir);
   const tmpPath = `${cfgPath}.tmp.${process.pid}`;
@@ -308,6 +333,16 @@ export function recordObservation(dataDir, rawPayload, source = 'statusline', ta
       ? `已通过官方 CLI /usage 同步 ${account.alias || '当前账号'}（更新 ${updatedCount} 项）`
       : `已记录 ${source} 快照（更新 ${updatedCount} 项）`;
   writeStore(dataDir, store);
+  if (account?.id && (source === 'cli_usage' || source === 'statusline')) {
+    try {
+      writeSyncConfig(dataDir, {
+        activeAccountId: account.id,
+        lastAutoSyncAt: observation.observedAt,
+      });
+    } catch {
+      // ignore sync-config update failure
+    }
+  }
   return { store, account, updatedCount };
 }
 

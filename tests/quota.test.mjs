@@ -404,3 +404,24 @@ test('Chinese device names produce distinct non-colliding deviceIds', () => {
     fs.rmSync(dirB, { recursive: true, force: true });
   }
 });
+
+test('auto-sync-hook.cjs returns allow quickly and respects throttle without blocking', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'qd-hook-'));
+  try {
+    writeSyncConfig(tmpDir, {
+      syncDir: null,
+      autoSyncEnabled: true,
+      autoSyncIntervalMin: 5,
+      lastAutoSyncAt: new Date().toISOString(), // recently synced -> throttled
+    });
+    const hookPath = path.resolve('plugin/scripts/auto-sync-hook.cjs');
+    const out = execFileSync(process.execPath, [hookPath, '--data-dir', tmpDir], {
+      input: JSON.stringify({ hookEventName: 'Stop', fullyIdle: true }),
+      encoding: 'utf8',
+    });
+    const parsed = JSON.parse(out.trim());
+    assert.equal(parsed.decision, 'allow');
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
