@@ -42,7 +42,8 @@ function maskEmail(email) {
   if (local.length <= 1) return `*@${domain}`;
   if (local.length === 2) return `${local[0]}*@${domain}`;
   if (local.length <= 4) return `${local.slice(0, 2)}***@${domain}`;
-  return `${local.slice(0, 2)}***${local.slice(-1)}@${domain}`;
+  if (local.length <= 7) return `${local.slice(0, 2)}***${local.slice(-1)}@${domain}`;
+  return `${local.slice(0, 4)}***${local.slice(-1)}@${domain}`;
 }
 function classifyBucketId(rawKey) {
   if (!rawKey || typeof rawKey !== "string") return null;

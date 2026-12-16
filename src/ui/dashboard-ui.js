@@ -52,6 +52,7 @@ export function createDashboardController(rootEl, adapter) {
     collectorPath: null,
     simulation: false,
     simNowOffsetMs: 0,
+    showFullEmails: false,
     revealedEmails: new Set(),
     busyAction: null,
     notice: null, // { type: 'info'|'err', text }
@@ -109,10 +110,11 @@ export function createDashboardController(rootEl, adapter) {
       !state.simulation &&
       state.syncConfig?.autoSyncEnabled !== false &&
       state.syncConfig?.activeAccountId === acct.id;
-    const revealed = state.revealedEmails.has(acct.id);
-    const emailDisplay = acct.email
+    const revealed = state.showFullEmails || state.revealedEmails.has(acct.id);
+    const hasEmail = Boolean(acct.email);
+    const emailDisplay = hasEmail
       ? (revealed ? acct.email : maskEmail(acct.email))
-      : '未绑定邮箱';
+      : (acct.displayEmail || null);
     const freshness = evaluateFreshness(acct.lastObservedAt, nowMs);
     const sourceText = SOURCE_LABELS[acct.lastSource] || acct.lastSource || '无记录';
     const extraEntries = Object.entries(acct.extraBuckets || {});
@@ -123,8 +125,10 @@ export function createDashboardController(rootEl, adapter) {
           <div>
             <h2 class="qd-acct-alias">${esc(acct.alias || '未命名账号')}</h2>
             <div class="qd-acct-meta">
-              <span class="qd-mono">${esc(emailDisplay)}</span>
-              ${acct.email ? `<button class="qd-btn qd-btn-sm" data-action="toggle-email" data-id="${esc(acct.id)}" title="切换邮箱显示">${revealed ? '隐藏' : '显示'}</button>` : ''}
+              ${emailDisplay
+                ? `<span class="qd-mono" style="font-weight:600;color:var(--qd-text);">${esc(emailDisplay)}</span>`
+                : `<button class="qd-btn qd-btn-sm qd-btn-warn" data-action="edit-account" data-id="${esc(acct.id)}" ${state.simulation ? 'disabled' : ''}>✉ 点击绑定邮箱</button>`}
+              ${hasEmail ? `<button class="qd-btn qd-btn-sm" data-action="toggle-email" data-id="${esc(acct.id)}" title="切换邮箱显示">${revealed ? '脱敏' : '明文'}</button>` : ''}
               ${acct.planTier ? `<span class="qd-pill qd-pill-accent">${esc(acct.planTier)}</span>` : ''}
               ${isActive ? `<span class="qd-pill qd-pill-green">当前会话</span>` : ''}
               ${isAutoSyncTarget ? `<span class="qd-pill qd-pill-green" title="每次对话结束后（限流 5 分钟）自动后台同步到这张卡并写入 OneDrive">自动同步中</span>` : ''}
@@ -434,6 +438,7 @@ export function createDashboardController(rootEl, adapter) {
             ${state.mode === 'mcp' ? `<button class="qd-btn qd-btn-primary" data-action="sync-cli" ${state.busyAction || state.simulation ? 'disabled' : ''}>⚡ 同步 CLI (/usage)</button>` : ''}
             ${state.mode === 'mcp' ? `<button class="qd-btn" data-action="open-sync">${state.syncConfig?.syncDir ? '☁ OneDrive: 已启用' : '☁ OneDrive 同步'}</button>` : ''}
             ${state.mode === 'mcp' ? `<button class="qd-btn" data-action="open-statusline">${esc(slBadge)}</button>` : ''}
+            <button class="qd-btn" data-action="toggle-all-emails" title="全局切换明文/脱敏邮箱显示">${state.showFullEmails ? '🙈 脱敏邮箱' : '👁 明文邮箱'}</button>
             <button class="qd-btn" data-action="add-account" ${state.simulation ? 'disabled' : ''}>+ 账号</button>
             <button class="qd-btn" data-action="open-import" ${state.simulation ? 'disabled' : ''}>导入</button>
             <button class="qd-btn" data-action="open-export">导出</button>
@@ -511,6 +516,11 @@ export function createDashboardController(rootEl, adapter) {
     if (action === 'toggle-sim') {
       state.simulation = !state.simulation;
       state.modal = null;
+      render();
+      return;
+    }
+    if (action === 'toggle-all-emails') {
+      state.showFullEmails = !state.showFullEmails;
       render();
       return;
     }

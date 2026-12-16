@@ -36698,7 +36698,8 @@ function maskEmail(email3) {
   if (local.length <= 1) return `*@${domain2}`;
   if (local.length === 2) return `${local[0]}*@${domain2}`;
   if (local.length <= 4) return `${local.slice(0, 2)}***@${domain2}`;
-  return `${local.slice(0, 2)}***${local.slice(-1)}@${domain2}`;
+  if (local.length <= 7) return `${local.slice(0, 2)}***${local.slice(-1)}@${domain2}`;
+  return `${local.slice(0, 4)}***${local.slice(-1)}@${domain2}`;
 }
 function classifyBucketId(rawKey) {
   if (!rawKey || typeof rawKey !== "string") return null;
@@ -37091,6 +37092,8 @@ function mergeDeviceSnapshotIntoStore(localStore, remoteSnapshot, emailHashFn = 
     }
     if (rEmailClean && !target.email) {
       target.email = rEmailClean;
+    } else if (!target.email && typeof rAcct.email === "string" && rAcct.email.trim()) {
+      target.displayEmail = rAcct.email.trim();
     }
     if (rHash && !target.emailHash) {
       target.emailHash = rHash;

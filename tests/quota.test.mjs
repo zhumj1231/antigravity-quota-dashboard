@@ -26,7 +26,8 @@ import {
 } from '../src/core/storage.mjs';
 
 test('maskEmail protects sensitive local part while keeping domain', () => {
-  assert.equal(maskEmail('developer@example.com'), 'de***r@example.com');
+  assert.equal(maskEmail('developer@example.com'), 'deve***r@example.com');
+  assert.equal(maskEmail('alice@gmail.com'), 'al***e@gmail.com');
   assert.equal(maskEmail('ab@gmail.com'), 'a*@gmail.com');
   assert.equal(maskEmail(null), '未绑定邮箱');
 });
@@ -296,7 +297,7 @@ test('OneDrive multi-device sync merges per-bucket by newest observedAt without 
     // Verify synced file does NOT contain plaintext email
     const homeSnapText = fs.readFileSync(path.join(syncDir, 'snapshot-home-pc.json'), 'utf8');
     assert.equal(homeSnapText.includes('user.one@gmail.com'), false);
-    assert.equal(homeSnapText.includes('us***e@gmail.com'), true);
+    assert.equal(homeSnapText.includes('user***e@gmail.com'), true);
 
     // Work PC later uses Account #1 at 11:00 (30% remaining) and Account #2 at 11:05 (65% weekly)
     const workStore = createInitialStore();

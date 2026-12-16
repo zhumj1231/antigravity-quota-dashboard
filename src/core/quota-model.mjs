@@ -33,7 +33,8 @@ export function maskEmail(email) {
   if (local.length <= 1) return `*@${domain}`;
   if (local.length === 2) return `${local[0]}*@${domain}`;
   if (local.length <= 4) return `${local.slice(0, 2)}***@${domain}`;
-  return `${local.slice(0, 2)}***${local.slice(-1)}@${domain}`;
+  if (local.length <= 7) return `${local.slice(0, 2)}***${local.slice(-1)}@${domain}`;
+  return `${local.slice(0, 4)}***${local.slice(-1)}@${domain}`;
 }
 
 /**
@@ -541,6 +542,8 @@ export function mergeDeviceSnapshotIntoStore(localStore, remoteSnapshot, emailHa
 
     if (rEmailClean && !target.email) {
       target.email = rEmailClean;
+    } else if (!target.email && typeof rAcct.email === 'string' && rAcct.email.trim()) {
+      target.displayEmail = rAcct.email.trim();
     }
     if (rHash && !target.emailHash) {
       target.emailHash = rHash;
