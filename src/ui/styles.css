@@ -333,6 +333,56 @@ html, body {
   opacity: 0.65;
 }
 
+@keyframes qd-reset-pulse {
+  0%, 100% {
+    opacity: 1;
+    box-shadow: 0 0 0 0 rgba(34, 197, 94, 0.55);
+  }
+  50% {
+    opacity: 0.42;
+    box-shadow: 0 0 10px 2px rgba(34, 197, 94, 0.35);
+  }
+}
+
+.qd-bar-reset-ready {
+  background: repeating-linear-gradient(
+    45deg,
+    var(--qd-green),
+    var(--qd-green) 6px,
+    rgba(34, 197, 94, 0.28) 6px,
+    rgba(34, 197, 94, 0.28) 12px
+  );
+  animation: qd-reset-pulse 1.4s ease-in-out infinite;
+}
+
+.qd-reset-alert {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #ffffff;
+  background: var(--qd-green);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  animation: qd-reset-pulse 1.3s ease-in-out infinite;
+}
+
+.qd-reset-val {
+  color: var(--qd-green);
+  font-weight: 700;
+  animation: qd-reset-pulse 1.3s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .qd-bar-reset-ready,
+  .qd-reset-alert,
+  .qd-reset-val {
+    animation: none;
+  }
+}
+
 .qd-bucket-sub {
   display: flex;
   justify-content: space-between;

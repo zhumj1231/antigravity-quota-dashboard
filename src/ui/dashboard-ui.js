@@ -75,10 +75,11 @@ export function createDashboardController(rootEl, adapter) {
 
   function renderBucketRow(label, bucket, nowMs) {
     const d = evaluateBucketDisplay(bucket, nowMs);
-    const widthPct = d.percent !== null ? d.percent : d.status === 'disabled' ? 0 : 100;
+    const isResetReady = d.expiredPendingConfirm;
+    const widthPct = isResetReady ? 100 : (d.percent !== null ? d.percent : d.status === 'disabled' ? 0 : 100);
     const rightVal =
       d.percent !== null
-        ? `${d.percent}%${d.expiredPendingConfirm ? ' · 待确认' : ''}`
+        ? `${d.percent}%${isResetReady ? ' · 待确认' : ''}`
         : d.statusBadge;
 
     const deviceSuffix = bucket?.sourceDevice ? ` · ${bucket.sourceDevice}` : '';
@@ -86,17 +87,21 @@ export function createDashboardController(rootEl, adapter) {
       ? `观测: ${d.observedAgoText} (${d.sourceLabel}${deviceSuffix})`
       : '尚未观测';
 
+    const leftSubHtml = isResetReady
+      ? `<span class="qd-reset-alert">✦ 已过重置时间 · 待确认${d.resetTimeText !== '—' ? ` (${esc(d.resetTimeText)})` : ''}</span>`
+      : `<span>${esc(d.countdownText)}${d.resetTimeText !== '—' ? ` (${esc(d.resetTimeText)})` : ''}</span>`;
+
     return `
       <div class="qd-bucket">
         <div class="qd-bucket-top">
           <span class="qd-bucket-label">${esc(label)}</span>
-          <span class="qd-bucket-val" style="color: var(--qd-${d.color})">${esc(rightVal)}</span>
+          <span class="qd-bucket-val ${isResetReady ? 'qd-reset-val' : ''}" ${isResetReady ? '' : `style="color: var(--qd-${d.color})"`}>${esc(rightVal)}</span>
         </div>
         <div class="qd-bar-track" title="${esc(d.statusBadge)}">
-          <div class="${barClass(d.color)}" style="width: ${widthPct}%"></div>
+          <div class="${isResetReady ? 'qd-bar-fill qd-bar-reset-ready' : barClass(d.color)}" style="width: ${widthPct}%"></div>
         </div>
         <div class="qd-bucket-sub">
-          <span>${esc(d.countdownText)}${d.resetTimeText !== '—' ? ` (${esc(d.resetTimeText)})` : ''}</span>
+          ${leftSubHtml}
           <span>${esc(observedNote)}</span>
         </div>
       </div>
