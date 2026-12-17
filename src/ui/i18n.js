@@ -11,6 +11,50 @@ export function resolveLang(locale) {
   return 'en';
 }
 
+const REGION_ZH_TO_EN = {
+  美区: 'US',
+  美国: 'US',
+  日区: 'JP',
+  日本: 'JP',
+  新加坡: 'SG',
+  狮城: 'SG',
+  港区: 'HK',
+  香港: 'HK',
+  台区: 'TW',
+  台湾: 'TW',
+  英区: 'UK',
+  英国: 'UK',
+  土区: 'TR',
+  土耳其: 'TR',
+  韩区: 'KR',
+  韩国: 'KR',
+};
+
+const REGION_EN_TO_ZH = {
+  us: '美区',
+  usa: '美区',
+  jp: '日区',
+  japan: '日区',
+  sg: '新加坡',
+  singapore: '新加坡',
+  hk: '港区',
+  tw: '台区',
+  uk: '英区',
+  gb: '英区',
+  tr: '土区',
+  kr: '韩区',
+};
+
+export function formatRegionLabel(region, lang = 'en') {
+  if (!region || typeof region !== 'string') return '';
+  const trimmed = region.trim();
+  if (!trimmed) return '';
+  if (lang === 'zh') {
+    return REGION_EN_TO_ZH[trimmed.toLowerCase()] || trimmed;
+  }
+  return REGION_ZH_TO_EN[trimmed] || trimmed;
+}
+
 const MESSAGES = {
   en: {
     badgeMcp: 'AGY MCP App',

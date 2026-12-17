@@ -7,7 +7,7 @@ import {
   getSourceLabel,
   maskEmail,
 } from '../core/quota-model.mjs';
-import { resolveLang, t } from './i18n.js';
+import { formatRegionLabel, resolveLang, t } from './i18n.js';
 
 function esc(val) {
   return String(val ?? '')
@@ -144,7 +144,7 @@ export function createDashboardController(rootEl, adapter) {
               : `<button class="qd-btn qd-btn-sm qd-btn-warn" data-action="edit-account" data-id="${esc(acct.id)}" ${state.simulation ? 'disabled' : ''}>${esc(msg('bindEmailBtn'))}</button>`}
             <div class="qd-acct-meta">
               ${acct.planTier ? `<span class="qd-pill qd-pill-accent">${esc(acct.planTier)}</span>` : ''}
-              ${acct.region ? `<span class="qd-pill">${esc(acct.region)}</span>` : ''}
+              ${acct.region ? `<span class="qd-pill">${esc(formatRegionLabel(acct.region, state.lang))}</span>` : ''}
               ${hasEmail ? `<button class="qd-btn qd-btn-sm" data-action="toggle-email" data-id="${esc(acct.id)}">${esc(revealed ? msg('btnMask') : msg('btnReveal'))}</button>` : ''}
               ${isActive ? `<span class="qd-pill qd-pill-green">${esc(msg('pillActiveSession'))}</span>` : ''}
               ${isAutoSyncTarget ? `<span class="qd-pill qd-pill-green" title="${esc(msg('pillAutoSyncTitle'))}">${esc(msg('pillAutoSync'))}</span>` : ''}
@@ -278,7 +278,7 @@ export function createDashboardController(rootEl, adapter) {
               <div class="qd-field">
                 <label>${esc(msg('labelImportTarget'))}</label>
                 <select class="qd-select" name="targetAccountId">
-                  ${store.accounts.map((a, idx) => `<option value="${esc(a.id)}">${esc(getAccountLabel(a, idx))}${a.region ? ` · ${esc(a.region)}` : ''}</option>`).join('')}
+                  ${store.accounts.map((a, idx) => `<option value="${esc(a.id)}">${esc(getAccountLabel(a, idx))}${a.region ? ` · ${esc(formatRegionLabel(a.region, state.lang))}` : ''}</option>`).join('')}
                 </select>
               </div>
               <div class="qd-field">
