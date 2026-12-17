@@ -264,14 +264,14 @@ registerAppTool(
       );
       const label = account.email ? maskEmail(account.email) : account.id;
       return wrapAppResult(
-        `已自动归属并同步 ${label}（${updatedCount} 项配额）。`,
+        `Synced ${label} (${updatedCount} quota buckets updated).`,
         buildStatePayload({
           store: updated,
           syncResult: {
             ok: true,
             accountId: account.id,
             updatedCount,
-            message: `已自动识别并同步 ${label}（更新 ${updatedCount} 个额度池）`,
+            message: `Synced ${label} (${updatedCount} quota buckets updated)`,
           },
         }),
       );
@@ -281,8 +281,8 @@ registerAppTool(
       store.lastSyncAttemptAt = nowIso;
       store.lastSyncStatus = notSignedIn ? 'not_signed_in' : 'sync_error';
       store.lastSyncMessage = notSignedIn
-        ? '本机 agy CLI 尚未登录（请在终端运行 agy 完成登录），未获取新数据，已保留本地历史快照。'
-        : `CLI 同步失败：${rawMsg.slice(0, 240)}`;
+        ? 'Local agy CLI is not signed in (run `agy login` in a terminal). Kept existing local snapshots.'
+        : `CLI sync failed: ${rawMsg.slice(0, 240)}`;
       writeStore(DATA_DIR, store);
 
       return wrapAppResult(

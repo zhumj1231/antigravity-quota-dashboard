@@ -36687,6 +36687,17 @@ var SOURCE_LABELS = {
   import: "JSON \u5BFC\u5165",
   simulated: "\u6A21\u62DF\u6570\u636E\uFF08\u6D4B\u8BD5\uFF09"
 };
+var SOURCE_LABELS_EN = {
+  cli_usage: "CLI /usage",
+  statusline: "statusLine",
+  manual: "Manual",
+  import: "JSON Import",
+  simulated: "Simulated"
+};
+function getSourceLabel(source, lang = "en") {
+  const map2 = lang === "zh" ? SOURCE_LABELS : SOURCE_LABELS_EN;
+  return map2[source] || source || "\u2014";
+}
 function maskEmail(email3) {
   if (!email3 || typeof email3 !== "string") return "\u672A\u7ED1\u5B9A\u90AE\u7BB1";
   const trimmed = email3.trim();
@@ -37149,17 +37160,18 @@ function mergeDeviceSnapshotIntoStore(localStore, remoteSnapshot, emailHashFn = 
   }
   return { store: next, mergedBuckets, matchedAccounts };
 }
-function evaluateBucketDisplay(bucket, nowMs = Date.now()) {
+function evaluateBucketDisplay(bucket, nowMs = Date.now(), lang = "en") {
+  const isZh = lang === "zh";
   if (!bucket) {
     return {
       status: "unknown",
       color: "gray",
       percent: null,
       amountText: null,
-      statusBadge: "\u672A\u77E5",
-      countdownText: "\u5C1A\u672A\u89C2\u6D4B",
+      statusBadge: isZh ? "\u672A\u77E5" : "Unknown",
+      countdownText: isZh ? "\u5C1A\u672A\u89C2\u6D4B" : "Not observed",
       resetTimeText: "\u2014",
-      observedAgoText: "\u4ECE\u672A\u89C2\u6D4B",
+      observedAgoText: isZh ? "\u4ECE\u672A\u89C2\u6D4B" : "Never observed",
       expiredPendingConfirm: false,
       sourceLabel: "\u2014"
     };
@@ -37170,64 +37182,64 @@ function evaluateBucketDisplay(bucket, nowMs = Date.now()) {
       color: "gray",
       percent: null,
       amountText: null,
-      statusBadge: "\u672A\u542F\u7528 / \u65E0\u989D\u5EA6",
-      countdownText: "\u5F53\u524D\u4E0D\u53EF\u7528",
+      statusBadge: isZh ? "\u672A\u542F\u7528 / \u65E0\u989D\u5EA6" : "Disabled / N/A",
+      countdownText: isZh ? "\u5F53\u524D\u4E0D\u53EF\u7528" : "Unavailable",
       resetTimeText: "\u2014",
-      observedAgoText: formatRelativePast(bucket.observedAt, nowMs),
+      observedAgoText: formatRelativePast(bucket.observedAt, nowMs, lang),
       expiredPendingConfirm: false,
-      sourceLabel: SOURCE_LABELS[bucket.source] || bucket.source || "\u2014"
+      sourceLabel: getSourceLabel(bucket.source, lang)
     };
   }
   const hasFraction = typeof bucket.remainingFraction === "number" && Number.isFinite(bucket.remainingFraction);
   const percent = hasFraction ? Math.max(0, Math.min(100, Math.round(bucket.remainingFraction * 1e3) / 10)) : null;
   const amountText = typeof bucket.remainingAmount === "number" ? String(bucket.remainingAmount) : null;
   let expiredPendingConfirm = false;
-  let countdownText = "\u672A\u63D0\u4F9B\u91CD\u7F6E\u65F6\u95F4";
+  let countdownText = isZh ? "\u672A\u63D0\u4F9B\u91CD\u7F6E\u65F6\u95F4" : "No reset time";
   let resetTimeText = "\u2014";
   if (bucket.resetTime) {
     const resetMs = Date.parse(bucket.resetTime);
     const observedMs = Date.parse(bucket.observedAt || 0) || 0;
     if (Number.isFinite(resetMs)) {
-      resetTimeText = formatLocalDateTime(resetMs);
+      resetTimeText = formatLocalDateTime(resetMs, lang);
       if (resetMs <= nowMs && observedMs < resetMs) {
         expiredPendingConfirm = true;
-        countdownText = "\u5DF2\u8FC7\u91CD\u7F6E\u65F6\u95F4 \xB7 \u5F85\u786E\u8BA4";
+        countdownText = isZh ? "\u5DF2\u8FC7\u91CD\u7F6E\u65F6\u95F4 \xB7 \u5F85\u786E\u8BA4" : "Reset passed \xB7 Pending confirm";
       } else if (resetMs <= nowMs) {
-        countdownText = "\u5DF2\u5230\u91CD\u7F6E\u7A97\u53E3 \xB7 \u5F85\u5237\u65B0";
+        countdownText = isZh ? "\u5DF2\u5230\u91CD\u7F6E\u7A97\u53E3 \xB7 \u5F85\u5237\u65B0" : "Reset window reached \xB7 Refresh";
       } else {
-        countdownText = `\u8FD8\u5269 ${formatDuration(resetMs - nowMs)}`;
+        countdownText = isZh ? `\u8FD8\u5269 ${formatDuration(resetMs - nowMs, lang)}` : `Resets in ${formatDuration(resetMs - nowMs, lang)}`;
       }
     }
   }
   let color = "gray";
   let status = "unknown";
-  let statusBadge = "\u672A\u77E5";
+  let statusBadge = isZh ? "\u672A\u77E5" : "Unknown";
   if (expiredPendingConfirm) {
     color = "gray";
     status = "pending_confirm";
-    statusBadge = "\u5F85\u786E\u8BA4\uFF08\u91CD\u7F6E\u65F6\u95F4\u5DF2\u8FC7\uFF09";
+    statusBadge = isZh ? "\u5F85\u786E\u8BA4\uFF08\u91CD\u7F6E\u65F6\u95F4\u5DF2\u8FC7\uFF09" : "Pending confirm (reset passed)";
   } else if (percent !== null) {
     if (percent === 0) {
       color = "red";
       status = "exhausted";
-      statusBadge = "\u5DF2\u8017\u5C3D (0%)";
+      statusBadge = isZh ? "\u5DF2\u8017\u5C3D (0%)" : "Exhausted (0%)";
     } else if (percent < 20) {
       color = "red";
       status = "low";
-      statusBadge = "\u4F4E\u989D\u5EA6\u9884\u8B66";
+      statusBadge = isZh ? "\u4F4E\u989D\u5EA6\u9884\u8B66" : "Low quota";
     } else if (percent <= 50) {
       color = "yellow";
       status = "medium";
-      statusBadge = "\u4E2D\u7B49\u4F59\u91CF";
+      statusBadge = isZh ? "\u4E2D\u7B49\u4F59\u91CF" : "Moderate";
     } else {
       color = "green";
       status = "healthy";
-      statusBadge = "\u5145\u8DB3";
+      statusBadge = isZh ? "\u5145\u8DB3" : "Healthy";
     }
   } else if (amountText !== null) {
     color = "green";
     status = "amount_only";
-    statusBadge = `\u4F59\u91CF ${amountText}`;
+    statusBadge = isZh ? `\u4F59\u91CF ${amountText}` : `Remaining ${amountText}`;
   }
   return {
     status,
@@ -37237,35 +37249,44 @@ function evaluateBucketDisplay(bucket, nowMs = Date.now()) {
     statusBadge,
     countdownText,
     resetTimeText,
-    observedAgoText: formatRelativePast(bucket.observedAt, nowMs),
+    observedAgoText: formatRelativePast(bucket.observedAt, nowMs, lang),
     expiredPendingConfirm,
-    sourceLabel: SOURCE_LABELS[bucket.source] || bucket.source || "\u2014"
+    sourceLabel: getSourceLabel(bucket.source, lang)
   };
 }
-function formatRelativePast(isoStr, nowMs = Date.now()) {
-  if (!isoStr) return "\u4ECE\u672A\u89C2\u6D4B";
+function formatRelativePast(isoStr, nowMs = Date.now(), lang = "en") {
+  const isZh = lang === "zh";
+  if (!isoStr) return isZh ? "\u4ECE\u672A\u89C2\u6D4B" : "Never observed";
   const ts = Date.parse(isoStr);
-  if (!Number.isFinite(ts)) return "\u65F6\u95F4\u65E0\u6548";
+  if (!Number.isFinite(ts)) return isZh ? "\u65F6\u95F4\u65E0\u6548" : "Invalid time";
   const diffSec = Math.max(0, Math.floor((nowMs - ts) / 1e3));
-  if (diffSec < 60) return "\u521A\u521A";
-  if (diffSec < 3600) return `${Math.floor(diffSec / 60)} \u5206\u949F\u524D`;
-  if (diffSec < 86400) return `${Math.floor(diffSec / 3600)} \u5C0F\u65F6\u524D`;
-  return `${Math.floor(diffSec / 86400)} \u5929\u524D`;
+  if (diffSec < 60) return isZh ? "\u521A\u521A" : "Just now";
+  if (diffSec < 3600) {
+    const mins = Math.floor(diffSec / 60);
+    return isZh ? `${mins} \u5206\u949F\u524D` : `${mins}m ago`;
+  }
+  if (diffSec < 86400) {
+    const hrs = Math.floor(diffSec / 3600);
+    return isZh ? `${hrs} \u5C0F\u65F6\u524D` : `${hrs}h ago`;
+  }
+  const days = Math.floor(diffSec / 86400);
+  return isZh ? `${days} \u5929\u524D` : `${days}d ago`;
 }
-function formatDuration(ms) {
+function formatDuration(ms, lang = "en") {
+  const isZh = lang === "zh";
   const totalSec = Math.max(0, Math.floor(ms / 1e3));
   const days = Math.floor(totalSec / 86400);
   const hours = Math.floor(totalSec % 86400 / 3600);
   const mins = Math.floor(totalSec % 3600 / 60);
-  if (days > 0) return `${days}\u5929 ${hours}\u5C0F\u65F6`;
-  if (hours > 0) return `${hours}\u5C0F\u65F6 ${mins}\u5206`;
-  return `${mins}\u5206\u949F`;
+  if (days > 0) return isZh ? `${days}\u5929 ${hours}\u5C0F\u65F6` : `${days}d ${hours}h`;
+  if (hours > 0) return isZh ? `${hours}\u5C0F\u65F6 ${mins}\u5206` : `${hours}h ${mins}m`;
+  return isZh ? `${mins}\u5206\u949F` : `${mins}m`;
 }
-function formatLocalDateTime(msOrIso) {
+function formatLocalDateTime(msOrIso, lang = "en") {
   const ms = typeof msOrIso === "number" ? msOrIso : Date.parse(msOrIso);
   if (!Number.isFinite(ms)) return "\u2014";
   try {
-    return new Intl.DateTimeFormat("zh-CN", {
+    return new Intl.DateTimeFormat(lang === "zh" ? "zh-CN" : "en-US", {
       month: "2-digit",
       day: "2-digit",
       hour: "2-digit",
@@ -37592,7 +37613,7 @@ function recordObservation(dataDir, rawPayload, source = "statusline", targetAcc
   const { store, account, updatedCount } = mergeObservationIntoStore(current, observation);
   store.lastSyncAttemptAt = observation.observedAt;
   store.lastSyncStatus = source === "cli_usage" ? "synced" : "observed";
-  store.lastSyncMessage = source === "cli_usage" ? `\u5DF2\u901A\u8FC7\u5B98\u65B9 CLI /usage \u540C\u6B65 ${account.alias || "\u5F53\u524D\u8D26\u53F7"}\uFF08\u66F4\u65B0 ${updatedCount} \u9879\uFF09` : `\u5DF2\u8BB0\u5F55 ${source} \u5FEB\u7167\uFF08\u66F4\u65B0 ${updatedCount} \u9879\uFF09`;
+  store.lastSyncMessage = source === "cli_usage" ? `Synced ${account.email ? maskEmail(account.email) : account.id} via CLI /usage (${updatedCount} buckets)` : `Recorded ${source} snapshot (${updatedCount} buckets)`;
   writeStore(dataDir, store);
   if (account?.id && (source === "cli_usage" || source === "statusline")) {
     try {
@@ -37891,14 +37912,14 @@ j(
       );
       const label = account.email ? maskEmail(account.email) : account.id;
       return wrapAppResult(
-        `\u5DF2\u81EA\u52A8\u5F52\u5C5E\u5E76\u540C\u6B65 ${label}\uFF08${updatedCount} \u9879\u914D\u989D\uFF09\u3002`,
+        `Synced ${label} (${updatedCount} quota buckets updated).`,
         buildStatePayload({
           store: updated,
           syncResult: {
             ok: true,
             accountId: account.id,
             updatedCount,
-            message: `\u5DF2\u81EA\u52A8\u8BC6\u522B\u5E76\u540C\u6B65 ${label}\uFF08\u66F4\u65B0 ${updatedCount} \u4E2A\u989D\u5EA6\u6C60\uFF09`
+            message: `Synced ${label} (${updatedCount} quota buckets updated)`
           }
         })
       );
@@ -37907,7 +37928,7 @@ j(
       const notSignedIn = /sign in|login|authenticate/i.test(rawMsg);
       store.lastSyncAttemptAt = nowIso;
       store.lastSyncStatus = notSignedIn ? "not_signed_in" : "sync_error";
-      store.lastSyncMessage = notSignedIn ? "\u672C\u673A agy CLI \u5C1A\u672A\u767B\u5F55\uFF08\u8BF7\u5728\u7EC8\u7AEF\u8FD0\u884C agy \u5B8C\u6210\u767B\u5F55\uFF09\uFF0C\u672A\u83B7\u53D6\u65B0\u6570\u636E\uFF0C\u5DF2\u4FDD\u7559\u672C\u5730\u5386\u53F2\u5FEB\u7167\u3002" : `CLI \u540C\u6B65\u5931\u8D25\uFF1A${rawMsg.slice(0, 240)}`;
+      store.lastSyncMessage = notSignedIn ? "Local agy CLI is not signed in (run `agy login` in a terminal). Kept existing local snapshots." : `CLI sync failed: ${rawMsg.slice(0, 240)}`;
       writeStore(DATA_DIR, store);
       return wrapAppResult(
         store.lastSyncMessage,

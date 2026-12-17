@@ -1,12 +1,13 @@
 import {
   CANONICAL_BUCKETS,
-  SOURCE_LABELS,
   createSimulationStore,
   evaluateBucketDisplay,
   evaluateFreshness,
   formatLocalDateTime,
+  getSourceLabel,
   maskEmail,
 } from '../core/quota-model.mjs';
+import { resolveLang, t } from './i18n.js';
 
 function esc(val) {
   return String(val ?? '')
@@ -43,6 +44,8 @@ function formatInputDate(isoStr) {
 export function createDashboardController(rootEl, adapter) {
   const state = {
     mode: adapter.mode || 'mcp', // 'mcp' | 'web'
+    lang: resolveLang(adapter.initialLocale || 'en'),
+    manualLangOverride: false,
     store: null,
     statusLineInfo: null,
     syncConfig: null,
@@ -51,16 +54,17 @@ export function createDashboardController(rootEl, adapter) {
     storePath: null,
     collectorPath: null,
     simulation: false,
-    simNowOffsetMs: 0,
     showFullEmails: false,
     revealedEmails: new Set(),
     busyAction: null,
     notice: null, // { type: 'info'|'err', text }
-    modal: null, // { kind: 'account'|'quota'|'import'|'export'|'statusline', ... }
+    modal: null,
     webTheme: adapter.initialTheme || 'light',
   };
 
   let tickTimer = null;
+
+  const msg = (key, params) => t(state.lang, key, params);
 
   function setNotice(type, text) {
     state.notice = text ? { type, text } : null;
@@ -68,27 +72,28 @@ export function createDashboardController(rootEl, adapter) {
 
   function getActiveStore() {
     if (state.simulation) {
-      return createSimulationStore(Date.now());
+      return createSimulationStore(Date.now(), state.lang);
     }
     return state.store;
   }
 
   function renderBucketRow(label, bucket, nowMs) {
-    const d = evaluateBucketDisplay(bucket, nowMs);
+    const d = evaluateBucketDisplay(bucket, nowMs, state.lang);
     const isResetReady = d.expiredPendingConfirm;
     const widthPct = isResetReady ? 100 : (d.percent !== null ? d.percent : d.status === 'disabled' ? 0 : 100);
+    const pendingSuffix = state.lang === 'zh' ? ' · 待确认' : ' · Pending';
     const rightVal =
       d.percent !== null
-        ? `${d.percent}%${isResetReady ? ' · 待确认' : ''}`
+        ? `${d.percent}%${isResetReady ? pendingSuffix : ''}`
         : d.statusBadge;
 
     const deviceSuffix = bucket?.sourceDevice ? ` · ${bucket.sourceDevice}` : '';
     const observedNote = bucket?.observedAt
-      ? `观测: ${d.observedAgoText} (${d.sourceLabel}${deviceSuffix})`
-      : '尚未观测';
+      ? `${msg('observedPrefix')}${d.observedAgoText} (${d.sourceLabel}${deviceSuffix})`
+      : msg('neverObserved');
 
     const leftSubHtml = isResetReady
-      ? `<span class="qd-reset-alert">✦ 已过重置时间 · 待确认${d.resetTimeText !== '—' ? ` (${esc(d.resetTimeText)})` : ''}</span>`
+      ? `<span class="qd-reset-alert">${esc(msg('resetAlertPrefix'))}${d.resetTimeText !== '—' ? ` (${esc(d.resetTimeText)})` : ''}</span>`
       : `<span>${esc(d.countdownText)}${d.resetTimeText !== '—' ? ` (${esc(d.resetTimeText)})` : ''}</span>`;
 
     return `
@@ -111,7 +116,7 @@ export function createDashboardController(rootEl, adapter) {
   function getAccountLabel(acct, index) {
     if (acct?.email) return state.showFullEmails ? acct.email : maskEmail(acct.email);
     if (acct?.displayEmail) return acct.displayEmail;
-    return `未绑定账号 #${index + 1}`;
+    return `${msg('unboundAccount')} #${index + 1}`;
   }
 
   function renderAccountCard(acct, activeEmail, nowMs) {
@@ -126,8 +131,8 @@ export function createDashboardController(rootEl, adapter) {
     const emailDisplay = hasEmail
       ? (revealed ? acct.email : maskEmail(acct.email))
       : (acct.displayEmail || null);
-    const freshness = evaluateFreshness(acct.lastObservedAt, nowMs);
-    const sourceText = SOURCE_LABELS[acct.lastSource] || acct.lastSource || '无记录';
+    const freshness = evaluateFreshness(acct.lastObservedAt, nowMs, state.lang);
+    const sourceText = acct.lastSource ? getSourceLabel(acct.lastSource, state.lang) : msg('noRecord');
     const extraEntries = Object.entries(acct.extraBuckets || {});
 
     return `
@@ -136,28 +141,28 @@ export function createDashboardController(rootEl, adapter) {
           <div>
             ${emailDisplay
               ? `<h2 class="qd-acct-alias qd-mono" style="font-size:13.5px;">${esc(emailDisplay)}</h2>`
-              : `<button class="qd-btn qd-btn-sm qd-btn-warn" data-action="edit-account" data-id="${esc(acct.id)}" ${state.simulation ? 'disabled' : ''}>✉ 点击绑定邮箱</button>`}
+              : `<button class="qd-btn qd-btn-sm qd-btn-warn" data-action="edit-account" data-id="${esc(acct.id)}" ${state.simulation ? 'disabled' : ''}>${esc(msg('bindEmailBtn'))}</button>`}
             <div class="qd-acct-meta">
               ${acct.planTier ? `<span class="qd-pill qd-pill-accent">${esc(acct.planTier)}</span>` : ''}
               ${acct.region ? `<span class="qd-pill">${esc(acct.region)}</span>` : ''}
-              ${hasEmail ? `<button class="qd-btn qd-btn-sm" data-action="toggle-email" data-id="${esc(acct.id)}" title="切换邮箱显示">${revealed ? '脱敏' : '明文'}</button>` : ''}
-              ${isActive ? `<span class="qd-pill qd-pill-green">当前会话</span>` : ''}
-              ${isAutoSyncTarget ? `<span class="qd-pill qd-pill-green" title="每次对话结束后（限流 5 分钟）自动后台同步到这张卡并写入 OneDrive">自动同步中</span>` : ''}
+              ${hasEmail ? `<button class="qd-btn qd-btn-sm" data-action="toggle-email" data-id="${esc(acct.id)}">${esc(revealed ? msg('btnMask') : msg('btnReveal'))}</button>` : ''}
+              ${isActive ? `<span class="qd-pill qd-pill-green">${esc(msg('pillActiveSession'))}</span>` : ''}
+              ${isAutoSyncTarget ? `<span class="qd-pill qd-pill-green" title="${esc(msg('pillAutoSyncTitle'))}">${esc(msg('pillAutoSync'))}</span>` : ''}
             </div>
           </div>
-          <span class="${pillClass(freshness.color)}" title="最后成功观测时间">${esc(freshness.label)}</span>
+          <span class="${pillClass(freshness.color)}">${esc(freshness.label)}</span>
         </div>
 
         <div class="qd-buckets">
           ${CANONICAL_BUCKETS.map((def) => renderBucketRow(def.label, acct.buckets?.[def.id], nowMs)).join('')}
-          ${extraEntries.map(([k, v]) => renderBucketRow(`其他 (${k})`, v, nowMs)).join('')}
+          ${extraEntries.map(([k, v]) => renderBucketRow(`${msg('extraPoolPrefix')} (${k})`, v, nowMs)).join('')}
         </div>
 
         <div class="qd-card-foot">
-          <span>最后观测: ${acct.lastObservedAt ? esc(formatLocalDateTime(acct.lastObservedAt)) : '—'} · ${esc(sourceText)}</span>
+          <span>${esc(msg('lastObservedPrefix'))}${acct.lastObservedAt ? esc(formatLocalDateTime(acct.lastObservedAt, state.lang)) : '—'} · ${esc(sourceText)}</span>
           <div class="qd-toolbar">
-            <button class="qd-btn qd-btn-sm" data-action="edit-quota" data-id="${esc(acct.id)}" ${state.simulation ? 'disabled title="模拟模式下禁止修改正式记录"' : ''}>手动更新</button>
-            <button class="qd-btn qd-btn-sm" data-action="edit-account" data-id="${esc(acct.id)}" ${state.simulation ? 'disabled title="模拟模式下禁止修改正式记录"' : ''}>编辑账号</button>
+            <button class="qd-btn qd-btn-sm" data-action="edit-quota" data-id="${esc(acct.id)}" ${state.simulation ? `disabled title="${esc(msg('simDisabledTitle'))}"` : ''}>${esc(msg('btnManualUpdate'))}</button>
+            <button class="qd-btn qd-btn-sm" data-action="edit-account" data-id="${esc(acct.id)}" ${state.simulation ? `disabled title="${esc(msg('simDisabledTitle'))}"` : ''}>${esc(msg('btnEditAccount'))}</button>
           </div>
         </div>
       </article>
@@ -171,41 +176,37 @@ export function createDashboardController(rootEl, adapter) {
 
     if (m.kind === 'account') {
       const acct = m.id ? store.accounts.find((a) => a.id === m.id) : null;
+      const presets = msg('regionPresets');
+      const planOptions = ['Pro', 'Ultra', 'Plus', 'Free', msg('planUnknown')];
       return `
         <div class="qd-modal-backdrop" data-action="close-modal">
           <div class="qd-modal">
             <div class="qd-modal-head">
-              <h3 class="qd-modal-title">${acct ? '编辑账号信息' : '添加账号卡片'}</h3>
-              <button class="qd-btn qd-btn-sm" data-action="close-modal">关闭</button>
+              <h3 class="qd-modal-title">${esc(acct ? msg('modalEditAccount') : msg('modalAddAccount'))}</h3>
+              <button class="qd-btn qd-btn-sm" data-action="close-modal">${esc(msg('close'))}</button>
             </div>
             <form id="qd-account-form">
               <div class="qd-field">
-                <label>Google 邮箱（直接作为卡片标题展示，仅本地保存）</label>
+                <label>${esc(msg('labelEmail'))}</label>
                 <input class="qd-input" name="email" type="email" required value="${esc(acct?.email || '')}" placeholder="example@gmail.com" />
               </div>
               <div class="qd-field">
-                <label>订阅套餐</label>
+                <label>${esc(msg('labelPlanTier'))}</label>
                 <select class="qd-select" name="planTier">
-                  ${['Pro', 'Ultra', 'Plus', 'Free', '未知'].map((t) => `<option value="${t}" ${(acct?.planTier || 'Pro') === t ? 'selected' : ''}>${t}</option>`).join('')}
+                  ${planOptions.map((opt) => `<option value="${esc(opt)}" ${(acct?.planTier || 'Pro') === opt ? 'selected' : ''}>${esc(opt)}</option>`).join('')}
                 </select>
               </div>
               <div class="qd-field">
-                <label>账号归属地（与 Pro 平级展示；官方 CLI 不暴露地区信息，可手动标注）</label>
-                <input class="qd-input" name="region" list="qd-region-options" value="${esc(acct?.region || '')}" placeholder="例如：美区 / 日区 / 新加坡 / 港区 / 土区" />
+                <label>${esc(msg('labelRegion'))}</label>
+                <input class="qd-input" name="region" list="qd-region-options" value="${esc(acct?.region || '')}" placeholder="${esc(msg('regionPlaceholder'))}" />
                 <datalist id="qd-region-options">
-                  <option value="美区"></option>
-                  <option value="日区"></option>
-                  <option value="新加坡"></option>
-                  <option value="港区"></option>
-                  <option value="台区"></option>
-                  <option value="英区"></option>
-                  <option value="土区"></option>
+                  ${(Array.isArray(presets) ? presets : []).map((r) => `<option value="${esc(r)}"></option>`).join('')}
                 </datalist>
               </div>
               <div class="qd-modal-actions">
-                ${acct && store.accounts.length > 1 ? `<button type="button" class="qd-btn qd-btn-danger" data-action="delete-account" data-id="${esc(acct.id)}">删除卡片</button>` : ''}
-                <button type="button" class="qd-btn" data-action="close-modal">取消</button>
-                <button type="submit" class="qd-btn qd-btn-primary">保存</button>
+                ${acct && store.accounts.length > 1 ? `<button type="button" class="qd-btn qd-btn-danger" data-action="delete-account" data-id="${esc(acct.id)}">${esc(msg('btnDeleteCard'))}</button>` : ''}
+                <button type="button" class="qd-btn" data-action="close-modal">${esc(msg('cancel'))}</button>
+                <button type="submit" class="qd-btn qd-btn-primary">${esc(msg('save'))}</button>
               </div>
             </form>
           </div>
@@ -221,10 +222,10 @@ export function createDashboardController(rootEl, adapter) {
         <div class="qd-modal-backdrop" data-action="close-modal">
           <div class="qd-modal">
             <div class="qd-modal-head">
-              <h3 class="qd-modal-title">手动更新额度 · ${esc(getAccountLabel(acct, idx))}</h3>
-              <button class="qd-btn qd-btn-sm" data-action="close-modal">关闭</button>
+              <h3 class="qd-modal-title">${esc(msg('modalManualQuota'))}${esc(getAccountLabel(acct, idx))}</h3>
+              <button class="qd-btn qd-btn-sm" data-action="close-modal">${esc(msg('close'))}</button>
             </div>
-            <div class="qd-subtitle">参考客户端 Models / View Usage 页面录入；留空则保持原值不覆盖。重置时间支持相对格式（如 <code>3h 20m</code>、<code>4d 5h</code>）或绝对时间（<code>2026-12-13 18:00</code>）。</div>
+            <div class="qd-subtitle">${msg('manualQuotaHint')}</div>
             <form id="qd-quota-form" data-id="${esc(acct.id)}">
               ${CANONICAL_BUCKETS.map((def) => {
                 const b = acct.buckets?.[def.id];
@@ -235,24 +236,24 @@ export function createDashboardController(rootEl, adapter) {
                     <div class="qd-edit-bucket-title">
                       <span>${esc(def.label)}</span>
                       <label style="font-weight:400;font-size:11px;display:inline-flex;gap:6px;align-items:center;">
-                        <input type="checkbox" name="disabled_${def.id}" ${b?.disabled ? 'checked' : ''} /> 无额度/未启用
-                        <input type="checkbox" name="clear_${def.id}" /> 清空(未知)
+                        <input type="checkbox" name="disabled_${def.id}" ${b?.disabled ? 'checked' : ''} /> ${esc(msg('labelDisabledBucket'))}
+                        <input type="checkbox" name="clear_${def.id}" /> ${esc(msg('labelClearBucket'))}
                       </label>
                     </div>
                     <div class="qd-field">
-                      <label>剩余百分比 (0–100)</label>
-                      <input class="qd-input" name="pct_${def.id}" type="number" min="0" max="100" step="0.1" value="${esc(pctVal)}" placeholder="例如 82" />
+                      <label>${esc(msg('labelRemainingPct'))}</label>
+                      <input class="qd-input" name="pct_${def.id}" type="number" min="0" max="100" step="0.1" value="${esc(pctVal)}" placeholder="${esc(msg('placeholderPct'))}" />
                     </div>
                     <div class="qd-field">
-                      <label>重置时间或倒计时</label>
-                      <input class="qd-input" name="reset_${def.id}" value="${esc(resetVal)}" placeholder="${def.window === '5h' ? '例如 3h 20m' : '例如 5d 12h'}" />
+                      <label>${esc(msg('labelResetInput'))}</label>
+                      <input class="qd-input" name="reset_${def.id}" value="${esc(resetVal)}" placeholder="${esc(def.window === '5h' ? msg('placeholderReset5h') : msg('placeholderResetWeekly'))}" />
                     </div>
                   </div>
                 `;
               }).join('')}
               <div class="qd-modal-actions">
-                <button type="button" class="qd-btn" data-action="close-modal">取消</button>
-                <button type="submit" class="qd-btn qd-btn-primary">保存为手动录入快照</button>
+                <button type="button" class="qd-btn" data-action="close-modal">${esc(msg('cancel'))}</button>
+                <button type="submit" class="qd-btn qd-btn-primary">${esc(msg('btnSaveManual'))}</button>
               </div>
             </form>
           </div>
@@ -265,28 +266,28 @@ export function createDashboardController(rootEl, adapter) {
         <div class="qd-modal-backdrop" data-action="close-modal">
           <div class="qd-modal">
             <div class="qd-modal-head">
-              <h3 class="qd-modal-title">导入官方 JSON 快照 / 备份</h3>
-              <button class="qd-btn qd-btn-sm" data-action="close-modal">关闭</button>
+              <h3 class="qd-modal-title">${esc(msg('modalImport'))}</h3>
+              <button class="qd-btn qd-btn-sm" data-action="close-modal">${esc(msg('close'))}</button>
             </div>
-            <div class="qd-subtitle">支持选择 OneDrive 中的 <code>snapshot-*.json</code> 文件，或粘贴 <code>agy usage --json</code> / <code>statusLine</code> JSON（自动剔除工程路径和对话 ID）。</div>
+            <div class="qd-subtitle">${msg('importHint')}</div>
             <div class="qd-field">
-              <label>直接选择本地 .json 快照文件（可选）</label>
+              <label>${esc(msg('labelImportFile'))}</label>
               <input class="qd-input" type="file" id="qd-import-file" accept=".json,application/json" />
             </div>
             <form id="qd-import-form">
               <div class="qd-field">
-                <label>若 JSON 不含邮箱，写入到目标账号：</label>
+                <label>${esc(msg('labelImportTarget'))}</label>
                 <select class="qd-select" name="targetAccountId">
                   ${store.accounts.map((a, idx) => `<option value="${esc(a.id)}">${esc(getAccountLabel(a, idx))}${a.region ? ` · ${esc(a.region)}` : ''}</option>`).join('')}
                 </select>
               </div>
               <div class="qd-field">
-                <label>JSON 内容</label>
+                <label>${esc(msg('labelJsonContent'))}</label>
                 <textarea class="qd-textarea" id="qd-import-textarea" name="jsonText" required placeholder='{"email":"you@gmail.com","plan_tier":"Pro","quota":{"gemini-weekly":{"remaining_fraction":0.85,"reset_in_seconds":432000}}}'></textarea>
               </div>
               <div class="qd-modal-actions">
-                <button type="button" class="qd-btn" data-action="close-modal">取消</button>
-                <button type="submit" class="qd-btn qd-btn-primary">解析并导入</button>
+                <button type="button" class="qd-btn" data-action="close-modal">${esc(msg('cancel'))}</button>
+                <button type="submit" class="qd-btn qd-btn-primary">${esc(msg('btnParseImport'))}</button>
               </div>
             </form>
           </div>
@@ -299,48 +300,48 @@ export function createDashboardController(rootEl, adapter) {
       const sum = state.syncSummary || {};
       const suggested = state.suggestedOneDriveDir;
       const devicesList = (sum.devices || [])
-        .map((d) => `${d.name}${d.updatedAt ? ` (${formatLocalDateTime(d.updatedAt)})` : ''}`)
-        .join('、');
+        .map((d) => `${d.name}${d.updatedAt ? ` (${formatLocalDateTime(d.updatedAt, state.lang)})` : ''}`)
+        .join(', ');
       return `
         <div class="qd-modal-backdrop" data-action="close-modal">
           <div class="qd-modal">
             <div class="qd-modal-head">
-              <h3 class="qd-modal-title">OneDrive / 同步文件夹多机互通</h3>
-              <button class="qd-btn qd-btn-sm" data-action="close-modal">关闭</button>
+              <h3 class="qd-modal-title">${esc(msg('modalSync'))}</h3>
+              <button class="qd-btn qd-btn-sm" data-action="close-modal">${esc(msg('close'))}</button>
             </div>
-            <div class="qd-subtitle">每台电脑只写自己独立的 <code>snapshot-&lt;设备&gt;.json</code>（零文件冲突），刷新时按各额度池最新的 <code>observedAt</code> 时间戳自动合并。</div>
+            <div class="qd-subtitle">${msg('syncHint')}</div>
             ${sum.error ? `<div class="qd-banner qd-banner-err"><span>${esc(sum.error)}</span></div>` : ''}
             ${cfg.syncDir ? `
               <div class="qd-banner qd-banner-info">
-                <span>已启用同步 · 发现 ${sum.peerFiles || 0} 台其他设备${devicesList ? `：${esc(devicesList)}` : '（等待另一台电脑写入快照）'}</span>
+                <span>${esc(msg('syncActivePrefix'))}${esc(msg('syncPeersCount', { count: sum.peerFiles || 0 }))}${devicesList ? `: ${esc(devicesList)}` : esc(msg('syncWaitingPeers'))}</span>
               </div>
             ` : ''}
             <form id="qd-sync-form">
               <div class="qd-field">
-                <label>本机设备名称（用于区分来源，如“家里电脑”或“公司电脑”）</label>
-                <input class="qd-input" name="deviceName" required value="${esc(cfg.deviceName || '')}" placeholder="例如：家里电脑" />
+                <label>${esc(msg('labelDeviceName'))}</label>
+                <input class="qd-input" name="deviceName" required value="${esc(cfg.deviceName || '')}" placeholder="${esc(msg('devicePlaceholder'))}" />
               </div>
               <div class="qd-field">
-                <label>OneDrive 本地同步子目录路径</label>
+                <label>${esc(msg('labelSyncDir'))}</label>
                 <div style="display:flex;gap:6px;">
-                  <input class="qd-input" id="qd-sync-dir-input" name="syncDir" value="${esc(cfg.syncDir || '')}" placeholder="例如：C:\\Users\\你的用户名\\OneDrive\\agy-quota-sync" />
-                  ${suggested ? `<button type="button" class="qd-btn qd-btn-sm" data-action="fill-onedrive">填入本机 OneDrive</button>` : ''}
+                  <input class="qd-input" id="qd-sync-dir-input" name="syncDir" value="${esc(cfg.syncDir || '')}" placeholder="${esc(msg('syncDirPlaceholder'))}" />
+                  ${suggested ? `<button type="button" class="qd-btn qd-btn-sm" data-action="fill-onedrive">${esc(msg('btnFillOneDrive'))}</button>` : ''}
                 </div>
               </div>
               <div class="qd-field">
                 <label style="display:inline-flex;align-items:center;gap:6px;font-weight:400;">
-                  <input type="checkbox" name="maskEmailInSync" ${cfg.maskEmailInSync !== false ? 'checked' : ''} /> 同步文件内脱敏邮箱（通过邮箱哈希跨机匹配，不写入明文邮箱）
+                  <input type="checkbox" name="maskEmailInSync" ${cfg.maskEmailInSync !== false ? 'checked' : ''} /> ${esc(msg('labelMaskSync'))}
                 </label>
               </div>
               <div class="qd-field">
                 <label style="display:inline-flex;align-items:center;gap:6px;font-weight:400;">
-                  <input type="checkbox" name="autoSyncEnabled" ${cfg.autoSyncEnabled !== false ? 'checked' : ''} /> 对话结束后自动后台同步（通过 <code>agy login --status</code> 自动按邮箱归属，每 5 分钟最多 1 次）
+                  <input type="checkbox" name="autoSyncEnabled" ${cfg.autoSyncEnabled !== false ? 'checked' : ''} /> ${msg('labelAutoSync')}
                 </label>
               </div>
               <div class="qd-modal-actions">
-                ${cfg.syncDir ? `<button type="button" class="qd-btn qd-btn-danger" data-action="disable-sync">停用同步</button>` : ''}
-                ${cfg.syncDir ? `<button type="button" class="qd-btn" data-action="sync-folder-now">立即双向合并</button>` : ''}
-                <button type="submit" class="qd-btn qd-btn-primary">保存并启用</button>
+                ${cfg.syncDir ? `<button type="button" class="qd-btn qd-btn-danger" data-action="disable-sync">${esc(msg('btnDisableSync'))}</button>` : ''}
+                ${cfg.syncDir ? `<button type="button" class="qd-btn" data-action="sync-folder-now">${esc(msg('btnSyncNow'))}</button>` : ''}
+                <button type="submit" class="qd-btn qd-btn-primary">${esc(msg('btnSaveSync'))}</button>
               </div>
             </form>
           </div>
@@ -361,18 +362,18 @@ export function createDashboardController(rootEl, adapter) {
         <div class="qd-modal-backdrop" data-action="close-modal">
           <div class="qd-modal">
             <div class="qd-modal-head">
-              <h3 class="qd-modal-title">导出本地额度快照</h3>
-              <button class="qd-btn qd-btn-sm" data-action="close-modal">关闭</button>
+              <h3 class="qd-modal-title">${esc(msg('modalExport'))}</h3>
+              <button class="qd-btn qd-btn-sm" data-action="close-modal">${esc(msg('close'))}</button>
             </div>
             <div class="qd-toolbar">
               <label style="font-size:12px;display:inline-flex;align-items:center;gap:6px;">
-                <input type="checkbox" data-action="toggle-export-mask" ${m.maskEmails ? 'checked' : ''} /> 导出时脱敏邮箱（推荐用于迁移到静态网页或分享排错）
+                <input type="checkbox" data-action="toggle-export-mask" ${m.maskEmails ? 'checked' : ''} /> ${esc(msg('labelMaskExport'))}
               </label>
             </div>
             <textarea class="qd-textarea" id="qd-export-text" readonly>${esc(jsonOut)}</textarea>
             <div class="qd-modal-actions">
-              ${state.mode === 'web' ? `<button type="button" class="qd-btn" data-action="download-export">下载 .json 文件</button>` : ''}
-              <button type="button" class="qd-btn qd-btn-primary" data-action="copy-export">复制 JSON</button>
+              ${state.mode === 'web' ? `<button type="button" class="qd-btn" data-action="download-export">${esc(msg('btnDownloadJson'))}</button>` : ''}
+              <button type="button" class="qd-btn qd-btn-primary" data-action="copy-export">${esc(msg('btnCopyJson'))}</button>
             </div>
           </div>
         </div>
@@ -386,30 +387,30 @@ export function createDashboardController(rootEl, adapter) {
         <div class="qd-modal-backdrop" data-action="close-modal">
           <div class="qd-modal">
             <div class="qd-modal-head">
-              <h3 class="qd-modal-title">官方 CLI statusLine 自动快照采集</h3>
-              <button class="qd-btn qd-btn-sm" data-action="close-modal">关闭</button>
+              <h3 class="qd-modal-title">${esc(msg('modalStatusLine'))}</h3>
+              <button class="qd-btn qd-btn-sm" data-action="close-modal">${esc(msg('close'))}</button>
             </div>
             <div class="qd-banner ${info.status === 'conflict' ? 'qd-banner-err' : 'qd-banner-info'}">
-              <span>${esc(info.message || '正在检测配置...')}</span>
+              <span>${esc(info.message || '')}</span>
             </div>
             <div class="qd-field">
-              <label>CLI 配置文件路径</label>
+              <label>${esc(msg('labelCliSettingsPath'))}</label>
               <div class="qd-mono">${esc(info.settingsPath || '~/.gemini/antigravity-cli/settings.json')}</div>
             </div>
             <div class="qd-field">
-              <label>本地快照保存路径（仅存脱敏后必须字段）</label>
+              <label>${esc(msg('labelStorePath'))}</label>
               <div class="qd-mono">${esc(state.storePath || 'PLUGIN_DATA/quota-store.json')}</div>
             </div>
             ${info.status === 'conflict' ? `
               <div class="qd-field">
-                <label>兼容性说明：您可以在现有自定义 statusLine 脚本中将 stdin JSON 顺便管道转发给采集器：</label>
+                <label>${esc(msg('labelConflictHint'))}</label>
                 <textarea class="qd-textarea" readonly style="min-height:60px;">${esc(snippet)}</textarea>
               </div>
             ` : ''}
             <div class="qd-modal-actions">
-              <button type="button" class="qd-btn" data-action="close-modal">关闭</button>
-              ${info.canInstall && info.status !== 'installed_active' ? `<button type="button" class="qd-btn qd-btn-primary" data-action="install-statusline">一键启用采集器</button>` : ''}
-              ${info.status === 'installed_active' || info.status === 'installed_disabled' ? `<button type="button" class="qd-btn qd-btn-danger" data-action="remove-statusline">移除采集器配置</button>` : ''}
+              <button type="button" class="qd-btn" data-action="close-modal">${esc(msg('close'))}</button>
+              ${info.canInstall && info.status !== 'installed_active' ? `<button type="button" class="qd-btn qd-btn-primary" data-action="install-statusline">${esc(msg('btnInstallCollector'))}</button>` : ''}
+              ${info.status === 'installed_active' || info.status === 'installed_disabled' ? `<button type="button" class="qd-btn qd-btn-danger" data-action="remove-statusline">${esc(msg('btnRemoveCollector'))}</button>` : ''}
             </div>
           </div>
         </div>
@@ -422,7 +423,7 @@ export function createDashboardController(rootEl, adapter) {
   function render() {
     const store = getActiveStore();
     if (!store) {
-      rootEl.innerHTML = `<div class="qd-shell"><div class="qd-banner">正在加载额度看板...</div></div>`;
+      rootEl.innerHTML = `<div class="qd-shell"><div class="qd-banner">${esc(msg('loading'))}</div></div>`;
       return;
     }
 
@@ -430,10 +431,10 @@ export function createDashboardController(rootEl, adapter) {
     const slStatus = state.statusLineInfo?.status;
     const slBadge =
       slStatus === 'installed_active'
-        ? '采集器: 已启用'
+        ? msg('btnCollectorOn')
         : slStatus === 'conflict'
-          ? '采集器: 冲突暂停'
-          : '采集器: 未启用';
+          ? msg('btnCollectorConflict')
+          : msg('btnCollectorOff');
 
     rootEl.innerHTML = `
       <div class="qd-shell">
@@ -441,45 +442,46 @@ export function createDashboardController(rootEl, adapter) {
           <div class="qd-title-group">
             <div class="qd-title-row">
               <h1 class="qd-title">Quota Dashboard</h1>
-              <span class="qd-pill">${state.mode === 'mcp' ? 'AGY MCP App' : '静态网页版'}</span>
-              ${state.simulation ? '<span class="qd-pill qd-pill-yellow">模拟预览</span>' : ''}
+              <span class="qd-pill">${esc(state.mode === 'mcp' ? msg('badgeMcp') : msg('badgeWeb'))}</span>
+              ${state.simulation ? `<span class="qd-pill qd-pill-yellow">${esc(msg('badgeSim'))}</span>` : ''}
             </div>
-            <div class="qd-subtitle">多账号本地额度快照与重置倒计时 · 本地时区（仅显示已观测或手动录入数据）</div>
+            <div class="qd-subtitle">${esc(msg('subtitle'))}</div>
           </div>
 
           <div class="qd-toolbar">
-            <button class="qd-btn" data-action="refresh-local" ${state.busyAction ? 'disabled' : ''}>↻ 本地刷新</button>
-            ${state.mode === 'mcp' ? `<button class="qd-btn qd-btn-primary" data-action="sync-cli" ${state.busyAction || state.simulation ? 'disabled' : ''}>⚡ 同步 CLI (/usage)</button>` : ''}
-            ${state.mode === 'mcp' ? `<button class="qd-btn" data-action="open-sync">${state.syncConfig?.syncDir ? '☁ OneDrive: 已启用' : '☁ OneDrive 同步'}</button>` : ''}
+            <button class="qd-btn" data-action="refresh-local" ${state.busyAction ? 'disabled' : ''}>${esc(msg('btnRefresh'))}</button>
+            ${state.mode === 'mcp' ? `<button class="qd-btn qd-btn-primary" data-action="sync-cli" ${state.busyAction || state.simulation ? 'disabled' : ''}>${esc(msg('btnSyncCli'))}</button>` : ''}
+            ${state.mode === 'mcp' ? `<button class="qd-btn" data-action="open-sync">${esc(state.syncConfig?.syncDir ? msg('btnOneDriveOn') : msg('btnOneDriveOff'))}</button>` : ''}
             ${state.mode === 'mcp' ? `<button class="qd-btn" data-action="open-statusline">${esc(slBadge)}</button>` : ''}
-            <button class="qd-btn" data-action="toggle-all-emails" title="全局切换明文/脱敏邮箱显示">${state.showFullEmails ? '🙈 脱敏邮箱' : '👁 明文邮箱'}</button>
-            <button class="qd-btn" data-action="add-account" ${state.simulation ? 'disabled' : ''}>+ 账号</button>
-            <button class="qd-btn" data-action="open-import" ${state.simulation ? 'disabled' : ''}>导入</button>
-            <button class="qd-btn" data-action="open-export">导出</button>
+            <button class="qd-btn" data-action="toggle-all-emails">${esc(state.showFullEmails ? msg('btnMaskEmails') : msg('btnShowEmails'))}</button>
+            <button class="qd-btn" data-action="add-account" ${state.simulation ? 'disabled' : ''}>${esc(msg('btnAddAccount'))}</button>
+            <button class="qd-btn" data-action="open-import" ${state.simulation ? 'disabled' : ''}>${esc(msg('btnImport'))}</button>
+            <button class="qd-btn" data-action="open-export">${esc(msg('btnExport'))}</button>
             <button class="qd-btn ${state.simulation ? 'qd-btn-warn' : ''}" data-action="toggle-sim">
-              ${state.simulation ? '退出模拟' : '模拟预览'}
+              ${esc(state.simulation ? msg('btnSimOn') : msg('btnSimOff'))}
             </button>
-            ${state.mode === 'web' ? `<button class="qd-btn" data-action="toggle-theme">${state.webTheme === 'dark' ? '☀ 浅色' : '🌙 深色'}</button>` : ''}
+            <button class="qd-btn" data-action="toggle-lang" title="Switch language">${state.lang === 'zh' ? 'EN' : '中文'}</button>
+            ${state.mode === 'web' ? `<button class="qd-btn" data-action="toggle-theme">${esc(state.webTheme === 'dark' ? msg('btnLight') : msg('btnDark'))}</button>` : ''}
           </div>
         </header>
 
         ${state.simulation ? `
           <div class="qd-banner qd-banner-sim">
-            <span><strong>⚠ 模拟数据预览模式已开启</strong>：以下 3 个账号覆盖了 0%、低额度(&lt;20%)、20–50%、&gt;50%、100%、无额度、已过重置时间待确认及部分更新场景，<strong>不会混入正式本地记录</strong>。</span>
-            <button class="qd-btn qd-btn-sm" data-action="toggle-sim">切回真实数据</button>
+            <span>${msg('simBanner')}</span>
+            <button class="qd-btn qd-btn-sm" data-action="toggle-sim">${esc(msg('btnExitSim'))}</button>
           </div>
         ` : ''}
 
         ${!state.simulation && state.notice ? `
           <div class="qd-banner ${state.notice.type === 'err' ? 'qd-banner-err' : 'qd-banner-info'}">
             <span>${esc(state.notice.text)}</span>
-            <button class="qd-btn qd-btn-sm" data-action="dismiss-notice">知道了</button>
+            <button class="qd-btn qd-btn-sm" data-action="dismiss-notice">${esc(msg('btnDismiss'))}</button>
           </div>
         ` : ''}
 
         ${!state.simulation && !state.notice && store.lastSyncMessage ? `
           <div class="qd-banner">
-            <span>状态：${esc(store.lastSyncMessage)}${store.lastSyncAttemptAt ? `（${esc(formatLocalDateTime(store.lastSyncAttemptAt))}）` : ''}</span>
+            <span>${esc(msg('statusPrefix'))}${esc(store.lastSyncMessage)}${store.lastSyncAttemptAt ? ` (${esc(formatLocalDateTime(store.lastSyncAttemptAt, state.lang))})` : ''}</span>
           </div>
         ` : ''}
 
@@ -488,8 +490,8 @@ export function createDashboardController(rootEl, adapter) {
         </section>
 
         <footer class="qd-footer-note">
-          <span>说明：AGY 客户端共享单一本地登录态，非当前登录账号显示最近观测快照或手动记录；不会读取 Token 或后台切换账号。</span>
-          <span>数据位置：${state.mode === 'mcp' ? esc(state.storePath || 'PLUGIN_DATA/quota-store.json') : '浏览器本地 localStorage（可随时导出备份）'}</span>
+          <span>${esc(msg('footerNote'))}</span>
+          <span>${esc(msg('dataPathLabel'))}${state.mode === 'mcp' ? esc(state.storePath || 'PLUGIN_DATA/quota-store.json') : esc(msg('webStorageNote'))}</span>
         </footer>
       </div>
       ${renderModal()}
@@ -533,6 +535,14 @@ export function createDashboardController(rootEl, adapter) {
       render();
       return;
     }
+    if (action === 'toggle-lang') {
+      state.manualLangOverride = true;
+      state.lang = state.lang === 'zh' ? 'en' : 'zh';
+      document.documentElement.lang = state.lang === 'zh' ? 'zh-CN' : 'en';
+      if (adapter.onToggleLang) adapter.onToggleLang(state.lang);
+      render();
+      return;
+    }
     if (action === 'toggle-all-emails') {
       state.showFullEmails = !state.showFullEmails;
       render();
@@ -554,7 +564,7 @@ export function createDashboardController(rootEl, adapter) {
       await runAction('refresh', async () => {
         const res = await adapter.refreshLocal();
         applyPayload(res);
-        setNotice('info', '已从本地重新读取最新快照并刷新倒计时（未向官方后端发起查询）。');
+        setNotice('info', msg('noticeRefreshed'));
       });
       return;
     }
@@ -565,7 +575,7 @@ export function createDashboardController(rootEl, adapter) {
         if (res?.syncResult?.ok) {
           setNotice('info', res.syncResult.message);
         } else {
-          setNotice('err', res?.syncResult?.message || res?.store?.lastSyncMessage || 'CLI 同步未成功');
+          setNotice('err', res?.syncResult?.message || res?.store?.lastSyncMessage || 'CLI sync failed');
         }
       });
       return;
@@ -605,11 +615,11 @@ export function createDashboardController(rootEl, adapter) {
       if (ta) {
         try {
           await navigator.clipboard.writeText(ta.value);
-          setNotice('info', '已复制导出 JSON 到剪贴板。');
+          setNotice('info', msg('noticeCopied'));
         } catch {
           ta.select();
           document.execCommand('copy');
-          setNotice('info', '已选中导出文本（如未自动复制请按 Ctrl+C）。');
+          setNotice('info', msg('noticeSelected'));
         }
         state.modal = null;
         render();
@@ -657,7 +667,7 @@ export function createDashboardController(rootEl, adapter) {
         const res = await adapter.configureSyncFolder({ action: 'disable' });
         applyPayload(res);
         state.modal = null;
-        setNotice('info', '已停用 OneDrive 多机目录同步。');
+        setNotice('info', msg('noticeSyncDisabled'));
       });
       return;
     }
@@ -668,7 +678,7 @@ export function createDashboardController(rootEl, adapter) {
         const s = res?.syncSummary;
         setNotice(
           s?.error ? 'err' : 'info',
-          s?.error || `同步完成：检测到 ${s?.peerFiles || 0} 台其他设备，合并 ${s?.mergedBuckets || 0} 项较新数据。`,
+          s?.error || msg('noticeSyncDone', { peers: s?.peerFiles || 0, merged: s?.mergedBuckets || 0 }),
         );
       });
       return;
@@ -677,7 +687,7 @@ export function createDashboardController(rootEl, adapter) {
       await runAction('statusline-install', async () => {
         const res = await adapter.manageStatusLine('install');
         applyPayload(res);
-        setNotice('info', res?.statusLineInfo?.message || '已启用 statusLine 采集器');
+        setNotice('info', res?.statusLineInfo?.message || 'Collector enabled');
       });
       return;
     }
@@ -685,7 +695,7 @@ export function createDashboardController(rootEl, adapter) {
       await runAction('statusline-remove', async () => {
         const res = await adapter.manageStatusLine('remove');
         applyPayload(res);
-        setNotice('info', res?.statusLineInfo?.message || '已移除 statusLine 采集器');
+        setNotice('info', res?.statusLineInfo?.message || 'Collector removed');
       });
       return;
     }
@@ -694,7 +704,7 @@ export function createDashboardController(rootEl, adapter) {
         const res = await adapter.upsertAccount({ action: 'delete', id });
         applyPayload(res);
         state.modal = null;
-        setNotice('info', '已删除账号卡片。');
+        setNotice('info', msg('noticeDeleted'));
       });
     }
   });
@@ -708,7 +718,7 @@ export function createDashboardController(rootEl, adapter) {
         const ta = rootEl.querySelector('#qd-import-textarea');
         if (ta) ta.value = text;
       } catch (err) {
-        setNotice('err', `读取文件失败：${err?.message || err}`);
+        setNotice('err', `${msg('noticeReadFileErr')}${err?.message || err}`);
         render();
       }
     }
@@ -731,7 +741,7 @@ export function createDashboardController(rootEl, adapter) {
         });
         applyPayload(res);
         state.modal = null;
-        setNotice('info', '账号信息已保存。');
+        setNotice('info', msg('noticeAccountSaved'));
       });
       return;
     }
@@ -762,7 +772,7 @@ export function createDashboardController(rootEl, adapter) {
         const res = await adapter.saveManualQuota({ accountId: acctId, buckets });
         applyPayload(res);
         state.modal = null;
-        setNotice('info', '已保存手动录入额度。');
+        setNotice('info', msg('noticeQuotaSaved'));
       });
       return;
     }
@@ -775,7 +785,7 @@ export function createDashboardController(rootEl, adapter) {
         const res = await adapter.importSnapshotJson({ jsonText, targetAccountId });
         applyPayload(res);
         state.modal = null;
-        setNotice('info', '快照 JSON 已解析并保存到本地。');
+        setNotice('info', msg('noticeImported'));
       });
       return;
     }
@@ -796,7 +806,12 @@ export function createDashboardController(rootEl, adapter) {
         });
         applyPayload(res);
         state.modal = null;
-        setNotice('info', syncDir ? `已启用 OneDrive 多机同步（${deviceName} -> ${syncDir}）。` : '已停用多机同步。');
+        setNotice(
+          'info',
+          syncDir
+            ? msg('noticeSyncSaved', { device: deviceName, dir: syncDir })
+            : msg('noticeSyncDisabled'),
+        );
       });
     }
   });
@@ -834,6 +849,15 @@ export function createDashboardController(rootEl, adapter) {
     applyPayload,
     render,
     setNotice,
+    setLocale(locale) {
+      if (state.manualLangOverride || !locale) return;
+      const nextLang = resolveLang(locale);
+      if (nextLang !== state.lang) {
+        state.lang = nextLang;
+        document.documentElement.lang = nextLang === 'zh' ? 'zh-CN' : 'en';
+        render();
+      }
+    },
     setTheme(theme) {
       state.webTheme = theme;
       render();

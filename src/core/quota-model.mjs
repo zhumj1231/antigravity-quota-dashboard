@@ -19,6 +19,19 @@ export const SOURCE_LABELS = {
   simulated: '模拟数据（测试）',
 };
 
+export const SOURCE_LABELS_EN = {
+  cli_usage: 'CLI /usage',
+  statusline: 'statusLine',
+  manual: 'Manual',
+  import: 'JSON Import',
+  simulated: 'Simulated',
+};
+
+export function getSourceLabel(source, lang = 'en') {
+  const map = lang === 'zh' ? SOURCE_LABELS : SOURCE_LABELS_EN;
+  return map[source] || source || '—';
+}
+
 /**
  * Mask an email address for safe screenshot/log display.
  * e.g. "developer@example.com" -> "de***@example.com"
@@ -611,17 +624,18 @@ export function mergeDeviceSnapshotIntoStore(localStore, remoteSnapshot, emailHa
 /**
  * Evaluate display state for a single quota bucket at current timestamp.
  */
-export function evaluateBucketDisplay(bucket, nowMs = Date.now()) {
+export function evaluateBucketDisplay(bucket, nowMs = Date.now(), lang = 'en') {
+  const isZh = lang === 'zh';
   if (!bucket) {
     return {
       status: 'unknown',
       color: 'gray',
       percent: null,
       amountText: null,
-      statusBadge: '未知',
-      countdownText: '尚未观测',
+      statusBadge: isZh ? '未知' : 'Unknown',
+      countdownText: isZh ? '尚未观测' : 'Not observed',
       resetTimeText: '—',
-      observedAgoText: '从未观测',
+      observedAgoText: isZh ? '从未观测' : 'Never observed',
       expiredPendingConfirm: false,
       sourceLabel: '—',
     };
@@ -633,12 +647,12 @@ export function evaluateBucketDisplay(bucket, nowMs = Date.now()) {
       color: 'gray',
       percent: null,
       amountText: null,
-      statusBadge: '未启用 / 无额度',
-      countdownText: '当前不可用',
+      statusBadge: isZh ? '未启用 / 无额度' : 'Disabled / N/A',
+      countdownText: isZh ? '当前不可用' : 'Unavailable',
       resetTimeText: '—',
-      observedAgoText: formatRelativePast(bucket.observedAt, nowMs),
+      observedAgoText: formatRelativePast(bucket.observedAt, nowMs, lang),
       expiredPendingConfirm: false,
-      sourceLabel: SOURCE_LABELS[bucket.source] || bucket.source || '—',
+      sourceLabel: getSourceLabel(bucket.source, lang),
     };
   }
 
@@ -647,55 +661,57 @@ export function evaluateBucketDisplay(bucket, nowMs = Date.now()) {
   const amountText = typeof bucket.remainingAmount === 'number' ? String(bucket.remainingAmount) : null;
 
   let expiredPendingConfirm = false;
-  let countdownText = '未提供重置时间';
+  let countdownText = isZh ? '未提供重置时间' : 'No reset time';
   let resetTimeText = '—';
 
   if (bucket.resetTime) {
     const resetMs = Date.parse(bucket.resetTime);
     const observedMs = Date.parse(bucket.observedAt || 0) || 0;
     if (Number.isFinite(resetMs)) {
-      resetTimeText = formatLocalDateTime(resetMs);
+      resetTimeText = formatLocalDateTime(resetMs, lang);
       if (resetMs <= nowMs && observedMs < resetMs) {
         expiredPendingConfirm = true;
-        countdownText = '已过重置时间 · 待确认';
+        countdownText = isZh ? '已过重置时间 · 待确认' : 'Reset passed · Pending confirm';
       } else if (resetMs <= nowMs) {
-        countdownText = '已到重置窗口 · 待刷新';
+        countdownText = isZh ? '已到重置窗口 · 待刷新' : 'Reset window reached · Refresh';
       } else {
-        countdownText = `还剩 ${formatDuration(resetMs - nowMs)}`;
+        countdownText = isZh
+          ? `还剩 ${formatDuration(resetMs - nowMs, lang)}`
+          : `Resets in ${formatDuration(resetMs - nowMs, lang)}`;
       }
     }
   }
 
   let color = 'gray';
   let status = 'unknown';
-  let statusBadge = '未知';
+  let statusBadge = isZh ? '未知' : 'Unknown';
 
   if (expiredPendingConfirm) {
     color = 'gray';
     status = 'pending_confirm';
-    statusBadge = '待确认（重置时间已过）';
+    statusBadge = isZh ? '待确认（重置时间已过）' : 'Pending confirm (reset passed)';
   } else if (percent !== null) {
     if (percent === 0) {
       color = 'red';
       status = 'exhausted';
-      statusBadge = '已耗尽 (0%)';
+      statusBadge = isZh ? '已耗尽 (0%)' : 'Exhausted (0%)';
     } else if (percent < 20) {
       color = 'red';
       status = 'low';
-      statusBadge = '低额度预警';
+      statusBadge = isZh ? '低额度预警' : 'Low quota';
     } else if (percent <= 50) {
       color = 'yellow';
       status = 'medium';
-      statusBadge = '中等余量';
+      statusBadge = isZh ? '中等余量' : 'Moderate';
     } else {
       color = 'green';
       status = 'healthy';
-      statusBadge = '充足';
+      statusBadge = isZh ? '充足' : 'Healthy';
     }
   } else if (amountText !== null) {
     color = 'green';
     status = 'amount_only';
-    statusBadge = `余量 ${amountText}`;
+    statusBadge = isZh ? `余量 ${amountText}` : `Remaining ${amountText}`;
   }
 
   return {
@@ -706,53 +722,70 @@ export function evaluateBucketDisplay(bucket, nowMs = Date.now()) {
     statusBadge,
     countdownText,
     resetTimeText,
-    observedAgoText: formatRelativePast(bucket.observedAt, nowMs),
+    observedAgoText: formatRelativePast(bucket.observedAt, nowMs, lang),
     expiredPendingConfirm,
-    sourceLabel: SOURCE_LABELS[bucket.source] || bucket.source || '—',
+    sourceLabel: getSourceLabel(bucket.source, lang),
   };
 }
 
-export function evaluateFreshness(observedAtIso, nowMs = Date.now()) {
+export function evaluateFreshness(observedAtIso, nowMs = Date.now(), lang = 'en') {
+  const isZh = lang === 'zh';
   if (!observedAtIso) {
-    return { level: 'none', label: '从未观测', color: 'gray' };
+    return { level: 'none', label: isZh ? '从未观测' : 'Never observed', color: 'gray' };
   }
   const ts = Date.parse(observedAtIso);
   if (!Number.isFinite(ts)) {
-    return { level: 'none', label: '时间无效', color: 'gray' };
+    return { level: 'none', label: isZh ? '时间无效' : 'Invalid time', color: 'gray' };
   }
   const diffSec = Math.max(0, Math.floor((nowMs - ts) / 1000));
-  if (diffSec < 300) return { level: 'fresh', label: '刚刚', color: 'green' };
-  if (diffSec < 3600) return { level: 'recent', label: `${Math.floor(diffSec / 60)} 分钟前`, color: 'green' };
-  if (diffSec < 86400) return { level: 'aging', label: `${Math.floor(diffSec / 3600)} 小时前`, color: 'yellow' };
-  return { level: 'stale', label: `${Math.floor(diffSec / 86400)} 天前（陈旧）`, color: 'red' };
+  if (diffSec < 300) return { level: 'fresh', label: isZh ? '刚刚' : 'Just now', color: 'green' };
+  if (diffSec < 3600) {
+    const mins = Math.floor(diffSec / 60);
+    return { level: 'recent', label: isZh ? `${mins} 分钟前` : `${mins}m ago`, color: 'green' };
+  }
+  if (diffSec < 86400) {
+    const hrs = Math.floor(diffSec / 3600);
+    return { level: 'aging', label: isZh ? `${hrs} 小时前` : `${hrs}h ago`, color: 'yellow' };
+  }
+  const days = Math.floor(diffSec / 86400);
+  return { level: 'stale', label: isZh ? `${days} 天前（陈旧）` : `${days}d ago (stale)`, color: 'red' };
 }
 
-export function formatRelativePast(isoStr, nowMs = Date.now()) {
-  if (!isoStr) return '从未观测';
+export function formatRelativePast(isoStr, nowMs = Date.now(), lang = 'en') {
+  const isZh = lang === 'zh';
+  if (!isoStr) return isZh ? '从未观测' : 'Never observed';
   const ts = Date.parse(isoStr);
-  if (!Number.isFinite(ts)) return '时间无效';
+  if (!Number.isFinite(ts)) return isZh ? '时间无效' : 'Invalid time';
   const diffSec = Math.max(0, Math.floor((nowMs - ts) / 1000));
-  if (diffSec < 60) return '刚刚';
-  if (diffSec < 3600) return `${Math.floor(diffSec / 60)} 分钟前`;
-  if (diffSec < 86400) return `${Math.floor(diffSec / 3600)} 小时前`;
-  return `${Math.floor(diffSec / 86400)} 天前`;
+  if (diffSec < 60) return isZh ? '刚刚' : 'Just now';
+  if (diffSec < 3600) {
+    const mins = Math.floor(diffSec / 60);
+    return isZh ? `${mins} 分钟前` : `${mins}m ago`;
+  }
+  if (diffSec < 86400) {
+    const hrs = Math.floor(diffSec / 3600);
+    return isZh ? `${hrs} 小时前` : `${hrs}h ago`;
+  }
+  const days = Math.floor(diffSec / 86400);
+  return isZh ? `${days} 天前` : `${days}d ago`;
 }
 
-export function formatDuration(ms) {
+export function formatDuration(ms, lang = 'en') {
+  const isZh = lang === 'zh';
   const totalSec = Math.max(0, Math.floor(ms / 1000));
   const days = Math.floor(totalSec / 86400);
   const hours = Math.floor((totalSec % 86400) / 3600);
   const mins = Math.floor((totalSec % 3600) / 60);
-  if (days > 0) return `${days}天 ${hours}小时`;
-  if (hours > 0) return `${hours}小时 ${mins}分`;
-  return `${mins}分钟`;
+  if (days > 0) return isZh ? `${days}天 ${hours}小时` : `${days}d ${hours}h`;
+  if (hours > 0) return isZh ? `${hours}小时 ${mins}分` : `${hours}h ${mins}m`;
+  return isZh ? `${mins}分钟` : `${mins}m`;
 }
 
-export function formatLocalDateTime(msOrIso) {
+export function formatLocalDateTime(msOrIso, lang = 'en') {
   const ms = typeof msOrIso === 'number' ? msOrIso : Date.parse(msOrIso);
   if (!Number.isFinite(ms)) return '—';
   try {
-    return new Intl.DateTimeFormat('zh-CN', {
+    return new Intl.DateTimeFormat(lang === 'zh' ? 'zh-CN' : 'en-US', {
       month: '2-digit',
       day: '2-digit',
       hour: '2-digit',
@@ -804,7 +837,8 @@ export function parseResetInput(inputStr, nowMs = Date.now()) {
  * - expired resetTime (已过重置时间·待确认)
  * - partial update (independent observedAt timestamps per bucket)
  */
-export function createSimulationStore(nowMs = Date.now()) {
+export function createSimulationStore(nowMs = Date.now(), lang = 'en') {
+  const isZh = lang === 'zh';
   const min = 60 * 1000;
   const hr = 60 * min;
   const iso = (deltaMs) => new Date(nowMs + deltaMs).toISOString();
@@ -815,14 +849,16 @@ export function createSimulationStore(nowMs = Date.now()) {
     activeEmail: 'alpha.pro@example.com',
     lastSyncAttemptAt: iso(-2 * min),
     lastSyncStatus: 'simulated',
-    lastSyncMessage: '当前处于模拟测试模式（仅用于 UI/边界验证，不写入本地正式文件）',
+    lastSyncMessage: isZh
+      ? '当前处于模拟测试模式（仅用于 UI/边界验证，不写入本地正式文件）'
+      : 'Simulation mode active (for UI verification only, never saved locally)',
     accounts: [
       {
         id: 'sim-1',
         alias: null,
         email: 'alpha.pro@example.com',
         planTier: 'Pro',
-        region: '美区',
+        region: isZh ? '美区' : 'US',
         lastObservedAt: iso(-2 * min),
         lastSource: 'simulated',
         buckets: {
@@ -866,7 +902,7 @@ export function createSimulationStore(nowMs = Date.now()) {
         alias: null,
         email: 'beta.backup@example.com',
         planTier: 'Pro',
-        region: '日区',
+        region: isZh ? '日区' : 'JP',
         lastObservedAt: iso(-7 * hr),
         lastSource: 'simulated',
         buckets: {
@@ -903,7 +939,7 @@ export function createSimulationStore(nowMs = Date.now()) {
         alias: null,
         email: 'gamma.work@example.com',
         planTier: 'Pro',
-        region: '新加坡',
+        region: isZh ? '新加坡' : 'SG',
         lastObservedAt: iso(-12 * min),
         lastSource: 'simulated',
         buckets: {

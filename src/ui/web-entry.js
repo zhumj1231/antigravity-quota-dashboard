@@ -9,6 +9,17 @@ import { createDashboardController } from './dashboard-ui.js';
 
 const STORAGE_KEY = 'agy_quota_dashboard_store_v1';
 const THEME_KEY = 'agy_quota_dashboard_theme_v1';
+const LANG_KEY = 'agy_quota_dashboard_lang_v1';
+
+function detectInitialLocale() {
+  try {
+    const saved = localStorage.getItem(LANG_KEY);
+    if (saved === 'en' || saved === 'zh') return saved;
+  } catch {
+    // ignore
+  }
+  return 'en';
+}
 
 function loadLocalStore() {
   try {
@@ -48,6 +59,14 @@ const rootEl = document.getElementById('app');
 const controller = createDashboardController(rootEl, {
   mode: 'web',
   initialTheme,
+  initialLocale: detectInitialLocale(),
+  onToggleLang(lang) {
+    try {
+      localStorage.setItem(LANG_KEY, lang);
+    } catch {
+      // ignore
+    }
+  },
   onToggleTheme(theme) {
     document.documentElement.setAttribute('data-theme', theme);
     try {

@@ -32,7 +32,7 @@ const controller = createDashboardController(rootEl, {
 
 let receivedInitialResult = false;
 
-function syncHostTheme(ctx) {
+function syncHostContext(ctx) {
   if (!ctx) return;
   if (ctx.theme) {
     document.documentElement.setAttribute('data-theme', ctx.theme);
@@ -40,6 +40,9 @@ function syncHostTheme(ctx) {
   }
   if (ctx.styles?.variables) {
     applyHostStyleVariables(ctx.styles.variables);
+  }
+  if (ctx.locale) {
+    controller.setLocale(ctx.locale);
   }
 }
 
@@ -59,14 +62,14 @@ app.ontoolresult = (result) => {
 };
 
 app.onhostcontextchanged = (ctx) => {
-  syncHostTheme(ctx);
+  syncHostContext(ctx);
 };
 
 async function boot() {
   controller.render();
   await app.connect();
   const ctx = app.getHostContext();
-  syncHostTheme(ctx);
+  syncHostContext(ctx);
 
   // Fallback read if host opened the frame without replaying ontoolresult immediately
   setTimeout(async () => {

@@ -480,7 +480,7 @@ function recordObservation(dataDir, rawPayload, source = "statusline", targetAcc
   const { store, account, updatedCount } = mergeObservationIntoStore(current, observation);
   store.lastSyncAttemptAt = observation.observedAt;
   store.lastSyncStatus = source === "cli_usage" ? "synced" : "observed";
-  store.lastSyncMessage = source === "cli_usage" ? `\u5DF2\u901A\u8FC7\u5B98\u65B9 CLI /usage \u540C\u6B65 ${account.alias || "\u5F53\u524D\u8D26\u53F7"}\uFF08\u66F4\u65B0 ${updatedCount} \u9879\uFF09` : `\u5DF2\u8BB0\u5F55 ${source} \u5FEB\u7167\uFF08\u66F4\u65B0 ${updatedCount} \u9879\uFF09`;
+  store.lastSyncMessage = source === "cli_usage" ? `Synced ${account.email ? maskEmail(account.email) : account.id} via CLI /usage (${updatedCount} buckets)` : `Recorded ${source} snapshot (${updatedCount} buckets)`;
   writeStore(dataDir, store);
   if (account?.id && (source === "cli_usage" || source === "statusline")) {
     try {

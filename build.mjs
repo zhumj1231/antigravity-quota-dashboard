@@ -49,7 +49,7 @@ async function buildSingleFileHtml(entry, outfile, title) {
   const safeCss = css.replace(/<\/style/gi, '<\\/style');
 
   const html = `<!doctype html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -72,4 +72,4 @@ await buildNodeTarget('src/server.mjs', path.join(pluginDir, 'scripts', 'server.
 await buildNodeTarget('src/collector.mjs', path.join(pluginDir, 'scripts', 'collector.cjs'));
 await buildNodeTarget('src/auto-sync-hook.mjs', path.join(pluginDir, 'scripts', 'auto-sync-hook.cjs'));
 await buildSingleFileHtml('src/ui/mcp-entry.js', path.join(pluginDir, 'ui', 'app.html'), 'Quota Dashboard');
-await buildSingleFileHtml('src/ui/web-entry.js', path.join(docsDir, 'index.html'), 'AGY 多账号额度看板');
+await buildSingleFileHtml('src/ui/web-entry.js', path.join(docsDir, 'index.html'), 'AGY Quota Dashboard');

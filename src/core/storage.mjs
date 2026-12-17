@@ -361,8 +361,8 @@ export function recordObservation(dataDir, rawPayload, source = 'statusline', ta
   store.lastSyncStatus = source === 'cli_usage' ? 'synced' : 'observed';
   store.lastSyncMessage =
     source === 'cli_usage'
-      ? `已通过官方 CLI /usage 同步 ${account.alias || '当前账号'}（更新 ${updatedCount} 项）`
-      : `已记录 ${source} 快照（更新 ${updatedCount} 项）`;
+      ? `Synced ${account.email ? maskEmail(account.email) : account.id} via CLI /usage (${updatedCount} buckets)`
+      : `Recorded ${source} snapshot (${updatedCount} buckets)`;
   writeStore(dataDir, store);
   if (account?.id && (source === 'cli_usage' || source === 'statusline')) {
     try {
