@@ -83,6 +83,8 @@ export function createDashboardController(rootEl, adapter) {
     const total = windowType === '5h' ? 5 : 7;
     const unitMs = windowType === '5h' ? 3_600_000 : 86_400_000;
     const unitsLeft = Math.min(total, Math.max(0, remainingMs / unitMs));
+    const chargedUnits = Math.max(0, Math.min(total, total - unitsLeft));
+    const roundedCharged = Math.round(chargedUnits * 10) / 10;
     const roundedLeft = Math.round(unitsLeft * 10) / 10;
     const tone =
       unitsLeft <= 1.0
@@ -93,15 +95,15 @@ export function createDashboardController(rootEl, adapter) {
     const title =
       state.lang === 'zh'
         ? windowType === '5h'
-          ? `5 小时倒计时 · 每格 1 小时（约剩 ${roundedLeft}h）`
-          : `7 天倒计时 · 每格 1 天（约剩 ${roundedLeft} 天）`
+          ? `5 小时充能进度 · 每格 1 小时（已充 ${roundedCharged}/5h，还剩 ${roundedLeft}h）`
+          : `7 天充能进度 · 每格 1 天（已充 ${roundedCharged}/7 天，还剩 ${roundedLeft} 天）`
         : windowType === '5h'
-          ? `5h countdown · 1 segment = 1h (~${roundedLeft}h left)`
-          : `7-day countdown · 1 segment = 1d (~${roundedLeft}d left)`;
+          ? `5h recharge · 1 segment = 1h (${roundedCharged}/5h charged, ~${roundedLeft}h left)`
+          : `7-day recharge · 1 segment = 1d (${roundedCharged}/7d charged, ~${roundedLeft}d left)`;
 
     let pipsHtml = '';
     for (let i = 0; i < total; i++) {
-      const fill = Math.max(0, Math.min(1, unitsLeft - i));
+      const fill = Math.max(0, Math.min(1, chargedUnits - i));
       const pct = Math.round(fill * 100);
       pipsHtml += `<span class="qd-pip"><span class="qd-pip-fill" style="width:${pct}%"></span></span>`;
     }

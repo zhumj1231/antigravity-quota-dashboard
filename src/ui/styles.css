@@ -388,47 +388,51 @@ html, body {
   display: inline-flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 5px;
+  gap: 4px 6px;
 }
 
 .qd-pips {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
+  gap: 3px;
   flex-shrink: 0;
 }
 
 .qd-pip {
   position: relative;
   display: inline-block;
-  width: 7px;
-  height: 4.5px;
-  border-radius: 2px;
-  background: var(--qd-surface-alt);
-  border: 1px solid var(--qd-border);
+  width: 11px;
+  height: 6px;
+  border-radius: 2.5px;
+  background: rgba(148, 163, 184, 0.14);
+  border: 1px solid rgba(148, 163, 184, 0.48);
   overflow: hidden;
 }
 
 .qd-pip-fill {
   display: block;
   height: 100%;
-  border-radius: 1px;
+  border-radius: 1.5px;
   transition: width 0.25s ease;
 }
 
 .qd-pips-muted .qd-pip-fill {
   background: var(--qd-accent);
-  opacity: 0.72;
+  opacity: 0.85;
 }
 
 .qd-pips-wait .qd-pip-fill {
   background: var(--qd-yellow);
-  opacity: 0.92;
+  opacity: 0.95;
+}
+
+.qd-pips-soon .qd-pip {
+  border-color: rgba(34, 197, 94, 0.55);
 }
 
 .qd-pips-soon .qd-pip-fill {
   background: var(--qd-green);
-  opacity: 0.95;
+  opacity: 0.98;
 }
 
 .qd-reset-alert::after {
