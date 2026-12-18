@@ -34,6 +34,29 @@ const controller = createDashboardController(rootEl, {
 });
 
 let receivedInitialResult = false;
+let autoSyncInFlight = false;
+let lastAutoSyncAt = 0;
+const AUTO_SYNC_MIN_GAP_MS = 15_000;
+
+async function triggerAutoSync() {
+  if (autoSyncInFlight) return;
+  const now = Date.now();
+  if (now - lastAutoSyncAt < AUTO_SYNC_MIN_GAP_MS) return;
+  autoSyncInFlight = true;
+  lastAutoSyncAt = now;
+  try {
+    const data = await callServer('sync_cli_usage', { silent: true });
+    if (data) {
+      receivedInitialResult = true;
+      controller.applyPayload(data);
+      controller.render();
+    }
+  } catch {
+    // Silent background sync: keep existing cached / OneDrive snapshots without error banner
+  } finally {
+    autoSyncInFlight = false;
+  }
+}
 
 function syncHostContext(ctx) {
   if (!ctx) return;
@@ -90,6 +113,18 @@ async function boot() {
       }
     }
   }, 250);
+
+  // Immediately sync CLI + OneDrive in the background on panel open, and again
+  // whenever the user switches back to the Quota Dashboard tab/window (throttled).
+  triggerAutoSync();
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') {
+      triggerAutoSync();
+    }
+  });
+  window.addEventListener('focus', () => {
+    triggerAutoSync();
+  });
 }
 
 boot().catch((err) => {

@@ -37902,7 +37902,9 @@ j(
   {
     title: "Sync Active CLI Usage",
     description: "Execute official `agy usage --json` and `agy login --status` to automatically sync the signed-in account.",
-    inputSchema: external_exports.object({}),
+    inputSchema: external_exports.object({
+      silent: external_exports.boolean().optional()
+    }),
     annotations: { readOnlyHint: true },
     _meta: {
       ui: {
@@ -37910,7 +37912,8 @@ j(
       }
     }
   },
-  async () => {
+  async (args = {}) => {
+    const silent = Boolean(args?.silent);
     const agyBin = resolveAgyExecutable();
     const nowIso = (/* @__PURE__ */ new Date()).toISOString();
     const store = readStore(DATA_DIR);
@@ -37950,17 +37953,21 @@ j(
     } catch (err) {
       const rawMsg = [err?.stderr, err?.stdout, err?.message].filter(Boolean).join(" ").trim();
       const notSignedIn = /sign in|login|authenticate/i.test(rawMsg);
-      store.lastSyncAttemptAt = nowIso;
-      store.lastSyncStatus = notSignedIn ? "not_signed_in" : "sync_error";
-      store.lastSyncMessage = notSignedIn ? "Local agy CLI is not signed in (run `agy login` in a terminal). Kept existing local snapshots." : `CLI sync failed: ${rawMsg.slice(0, 240)}`;
-      writeStore(DATA_DIR, store);
+      const message = notSignedIn ? "Local agy CLI is not signed in (run `agy login` in a terminal). Kept existing local snapshots." : `CLI sync failed: ${rawMsg.slice(0, 240)}`;
+      if (!silent) {
+        store.lastSyncAttemptAt = nowIso;
+        store.lastSyncStatus = notSignedIn ? "not_signed_in" : "sync_error";
+        store.lastSyncMessage = message;
+        writeStore(DATA_DIR, store);
+      }
       return wrapAppResult(
-        store.lastSyncMessage,
+        message,
         buildStatePayload({
           syncResult: {
             ok: false,
             notSignedIn,
-            message: store.lastSyncMessage
+            silent,
+            message
           }
         })
       );
