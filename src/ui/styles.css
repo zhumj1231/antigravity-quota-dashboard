@@ -384,6 +384,53 @@ html, body {
   border: 1px solid rgba(34, 197, 94, 0.42);
 }
 
+.qd-reset-wrap {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.qd-pips {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.qd-pip {
+  position: relative;
+  display: inline-block;
+  width: 7px;
+  height: 4.5px;
+  border-radius: 2px;
+  background: var(--qd-surface-alt);
+  border: 1px solid var(--qd-border);
+  overflow: hidden;
+}
+
+.qd-pip-fill {
+  display: block;
+  height: 100%;
+  border-radius: 1px;
+  transition: width 0.25s ease;
+}
+
+.qd-pips-muted .qd-pip-fill {
+  background: var(--qd-accent);
+  opacity: 0.72;
+}
+
+.qd-pips-wait .qd-pip-fill {
+  background: var(--qd-yellow);
+  opacity: 0.92;
+}
+
+.qd-pips-soon .qd-pip-fill {
+  background: var(--qd-green);
+  opacity: 0.95;
+}
+
 .qd-reset-alert::after {
   content: "";
   position: absolute;

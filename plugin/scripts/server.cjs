@@ -37173,6 +37173,7 @@ function evaluateBucketDisplay(bucket, nowMs = Date.now(), lang = "en") {
       amountText: null,
       statusBadge: isZh ? "\u672A\u77E5" : "Unknown",
       countdownText: isZh ? "\u5C1A\u672A\u89C2\u6D4B" : "Not observed",
+      remainingMs: null,
       resetTimeText: "\u2014",
       observedAgoText: isZh ? "\u4ECE\u672A\u89C2\u6D4B" : "Never observed",
       expiredPendingConfirm: false,
@@ -37187,6 +37188,7 @@ function evaluateBucketDisplay(bucket, nowMs = Date.now(), lang = "en") {
       amountText: null,
       statusBadge: isZh ? "\u672A\u542F\u7528 / \u65E0\u989D\u5EA6" : "Disabled / N/A",
       countdownText: isZh ? "\u5F53\u524D\u4E0D\u53EF\u7528" : "Unavailable",
+      remainingMs: null,
       resetTimeText: "\u2014",
       observedAgoText: formatRelativePast(bucket.observedAt, nowMs, lang),
       expiredPendingConfirm: false,
@@ -37198,12 +37200,14 @@ function evaluateBucketDisplay(bucket, nowMs = Date.now(), lang = "en") {
   const amountText = typeof bucket.remainingAmount === "number" ? String(bucket.remainingAmount) : null;
   let expiredPendingConfirm = false;
   let countdownText = isZh ? "\u672A\u63D0\u4F9B\u91CD\u7F6E\u65F6\u95F4" : "No reset time";
+  let remainingMs = null;
   let resetTimeText = "\u2014";
   if (bucket.resetTime) {
     const resetMs = Date.parse(bucket.resetTime);
     const observedMs = Date.parse(bucket.observedAt || 0) || 0;
     if (Number.isFinite(resetMs)) {
       resetTimeText = formatLocalDateTime(resetMs, lang);
+      remainingMs = Math.max(0, resetMs - nowMs);
       if (resetMs <= nowMs && observedMs < resetMs) {
         expiredPendingConfirm = true;
         countdownText = isZh ? "\u5DF2\u8FC7\u91CD\u7F6E\u65F6\u95F4 \xB7 \u5F85\u786E\u8BA4" : "Reset passed \xB7 Pending confirm";
@@ -37251,6 +37255,7 @@ function evaluateBucketDisplay(bucket, nowMs = Date.now(), lang = "en") {
     amountText,
     statusBadge,
     countdownText,
+    remainingMs,
     resetTimeText,
     observedAgoText: formatRelativePast(bucket.observedAt, nowMs, lang),
     expiredPendingConfirm,

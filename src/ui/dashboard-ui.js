@@ -77,7 +77,38 @@ export function createDashboardController(rootEl, adapter) {
     return state.store;
   }
 
-  function renderBucketRow(label, bucket, nowMs) {
+  function renderResetPips(windowType, remainingMs, quotaColor) {
+    if (remainingMs === null || remainingMs <= 0) return '';
+    if (windowType !== '5h' && windowType !== 'weekly') return '';
+    const total = windowType === '5h' ? 5 : 7;
+    const unitMs = windowType === '5h' ? 3_600_000 : 86_400_000;
+    const unitsLeft = Math.min(total, Math.max(0, remainingMs / unitMs));
+    const roundedLeft = Math.round(unitsLeft * 10) / 10;
+    const tone =
+      unitsLeft <= 1.0
+        ? 'qd-pips-soon'
+        : quotaColor === 'red'
+          ? 'qd-pips-wait'
+          : 'qd-pips-muted';
+    const title =
+      state.lang === 'zh'
+        ? windowType === '5h'
+          ? `5 小时倒计时 · 每格 1 小时（约剩 ${roundedLeft}h）`
+          : `7 天倒计时 · 每格 1 天（约剩 ${roundedLeft} 天）`
+        : windowType === '5h'
+          ? `5h countdown · 1 segment = 1h (~${roundedLeft}h left)`
+          : `7-day countdown · 1 segment = 1d (~${roundedLeft}d left)`;
+
+    let pipsHtml = '';
+    for (let i = 0; i < total; i++) {
+      const fill = Math.max(0, Math.min(1, unitsLeft - i));
+      const pct = Math.round(fill * 100);
+      pipsHtml += `<span class="qd-pip"><span class="qd-pip-fill" style="width:${pct}%"></span></span>`;
+    }
+    return `<span class="qd-pips ${tone}" title="${esc(title)}" aria-label="${esc(title)}">${pipsHtml}</span>`;
+  }
+
+  function renderBucketRow(label, bucket, nowMs, windowType = null) {
     const d = evaluateBucketDisplay(bucket, nowMs, state.lang);
     const isResetReady = d.expiredPendingConfirm;
     const widthPct = isResetReady ? 100 : (d.percent !== null ? d.percent : d.status === 'disabled' ? 0 : 100);
@@ -92,9 +123,10 @@ export function createDashboardController(rootEl, adapter) {
       ? `${msg('observedPrefix')}${d.observedAgoText} (${d.sourceLabel}${deviceSuffix})`
       : msg('neverObserved');
 
+    const pipsHtml = isResetReady ? '' : renderResetPips(windowType, d.remainingMs, d.color);
     const leftSubHtml = isResetReady
       ? `<span class="qd-reset-alert">${esc(msg('resetAlertPrefix'))}${d.resetTimeText !== '—' ? ` (${esc(d.resetTimeText)})` : ''}</span>`
-      : `<span>${esc(d.countdownText)}${d.resetTimeText !== '—' ? ` (${esc(d.resetTimeText)})` : ''}</span>`;
+      : `<span class="qd-reset-wrap">${pipsHtml}<span>${esc(d.countdownText)}${d.resetTimeText !== '—' ? ` (${esc(d.resetTimeText)})` : ''}</span></span>`;
 
     return `
       <div class="qd-bucket">
@@ -154,8 +186,8 @@ export function createDashboardController(rootEl, adapter) {
         </div>
 
         <div class="qd-buckets">
-          ${CANONICAL_BUCKETS.map((def) => renderBucketRow(def.label, acct.buckets?.[def.id], nowMs)).join('')}
-          ${extraEntries.map(([k, v]) => renderBucketRow(`${msg('extraPoolPrefix')} (${k})`, v, nowMs)).join('')}
+          ${CANONICAL_BUCKETS.map((def) => renderBucketRow(def.label, acct.buckets?.[def.id], nowMs, def.window)).join('')}
+          ${extraEntries.map(([k, v]) => renderBucketRow(`${msg('extraPoolPrefix')} (${k})`, v, nowMs, null)).join('')}
         </div>
 
         <div class="qd-card-foot">

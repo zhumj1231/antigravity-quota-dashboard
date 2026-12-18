@@ -640,6 +640,7 @@ export function evaluateBucketDisplay(bucket, nowMs = Date.now(), lang = 'en') {
       amountText: null,
       statusBadge: isZh ? '未知' : 'Unknown',
       countdownText: isZh ? '尚未观测' : 'Not observed',
+      remainingMs: null,
       resetTimeText: '—',
       observedAgoText: isZh ? '从未观测' : 'Never observed',
       expiredPendingConfirm: false,
@@ -655,6 +656,7 @@ export function evaluateBucketDisplay(bucket, nowMs = Date.now(), lang = 'en') {
       amountText: null,
       statusBadge: isZh ? '未启用 / 无额度' : 'Disabled / N/A',
       countdownText: isZh ? '当前不可用' : 'Unavailable',
+      remainingMs: null,
       resetTimeText: '—',
       observedAgoText: formatRelativePast(bucket.observedAt, nowMs, lang),
       expiredPendingConfirm: false,
@@ -668,6 +670,7 @@ export function evaluateBucketDisplay(bucket, nowMs = Date.now(), lang = 'en') {
 
   let expiredPendingConfirm = false;
   let countdownText = isZh ? '未提供重置时间' : 'No reset time';
+  let remainingMs = null;
   let resetTimeText = '—';
 
   if (bucket.resetTime) {
@@ -675,6 +678,7 @@ export function evaluateBucketDisplay(bucket, nowMs = Date.now(), lang = 'en') {
     const observedMs = Date.parse(bucket.observedAt || 0) || 0;
     if (Number.isFinite(resetMs)) {
       resetTimeText = formatLocalDateTime(resetMs, lang);
+      remainingMs = Math.max(0, resetMs - nowMs);
       if (resetMs <= nowMs && observedMs < resetMs) {
         expiredPendingConfirm = true;
         countdownText = isZh ? '已过重置时间 · 待确认' : 'Reset passed · Pending confirm';
@@ -727,6 +731,7 @@ export function evaluateBucketDisplay(bucket, nowMs = Date.now(), lang = 'en') {
     amountText,
     statusBadge,
     countdownText,
+    remainingMs,
     resetTimeText,
     observedAgoText: formatRelativePast(bucket.observedAt, nowMs, lang),
     expiredPendingConfirm,
