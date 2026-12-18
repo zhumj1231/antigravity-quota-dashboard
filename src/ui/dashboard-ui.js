@@ -32,6 +32,34 @@ function barClass(color) {
   return 'qd-bar-fill qd-bar-gray';
 }
 
+// Unified 5-stop perceptual HSL ramp for both quota remaining and reset recharge:
+// 0.00 = vivid alert red (#ff3b30), 0.25 = bright orange (#f97316),
+// 0.50 = vivid amber-yellow (#eab308), 0.75 = lime-green (#84cc16),
+// 1.00 = emerald green (#22c55e).
+const RAMP_STOPS = [
+  { t: 0.0, h: 3, s: 100, l: 59 },
+  { t: 0.25, h: 25, s: 95, l: 53 },
+  { t: 0.5, h: 45, s: 93, l: 50 },
+  { t: 0.75, h: 84, s: 81, l: 48 },
+  { t: 1.0, h: 142, s: 71, l: 45 },
+];
+
+function ratioToRampColor(ratio) {
+  const x = Math.max(0, Math.min(1, Number.isFinite(ratio) ? ratio : 0));
+  for (let i = 0; i < RAMP_STOPS.length - 1; i++) {
+    const a = RAMP_STOPS[i];
+    const b = RAMP_STOPS[i + 1];
+    if (x <= b.t) {
+      const k = (x - a.t) / (b.t - a.t);
+      const h = Math.round(a.h + (b.h - a.h) * k);
+      const s = Math.round(a.s + (b.s - a.s) * k);
+      const l = Math.round(a.l + (b.l - a.l) * k);
+      return `hsl(${h} ${s}% ${l}%)`;
+    }
+  }
+  return 'hsl(142 71% 45%)';
+}
+
 function formatInputDate(isoStr) {
   if (!isoStr) return '';
   const ms = Date.parse(isoStr);
@@ -77,21 +105,17 @@ export function createDashboardController(rootEl, adapter) {
     return state.store;
   }
 
-  function renderResetPips(windowType, remainingMs, quotaColor) {
+  function renderResetPips(windowType, remainingMs) {
     if (remainingMs === null || remainingMs <= 0) return '';
     if (windowType !== '5h' && windowType !== 'weekly') return '';
     const total = windowType === '5h' ? 5 : 7;
     const unitMs = windowType === '5h' ? 3_600_000 : 86_400_000;
     const unitsLeft = Math.min(total, Math.max(0, remainingMs / unitMs));
     const chargedUnits = Math.max(0, Math.min(total, total - unitsLeft));
+    const chargeRatio = chargedUnits / total;
+    const pipColor = ratioToRampColor(chargeRatio);
     const roundedCharged = Math.round(chargedUnits * 10) / 10;
     const roundedLeft = Math.round(unitsLeft * 10) / 10;
-    const tone =
-      unitsLeft <= 1.0
-        ? 'qd-pips-soon'
-        : quotaColor === 'red'
-          ? 'qd-pips-wait'
-          : 'qd-pips-muted';
     const title =
       state.lang === 'zh'
         ? windowType === '5h'
@@ -107,13 +131,16 @@ export function createDashboardController(rootEl, adapter) {
       const pct = Math.round(fill * 100);
       pipsHtml += `<span class="qd-pip"><span class="qd-pip-fill" style="width:${pct}%"></span></span>`;
     }
-    return `<span class="qd-pips ${tone}" title="${esc(title)}" aria-label="${esc(title)}">${pipsHtml}</span>`;
+    return `<span class="qd-pips${unitsLeft <= 1.0 ? ' qd-pips-soon' : ''}" style="--qd-pip-color:${pipColor}" title="${esc(title)}" aria-label="${esc(title)}">${pipsHtml}</span>`;
   }
 
   function renderBucketRow(label, bucket, nowMs, windowType = null) {
     const d = evaluateBucketDisplay(bucket, nowMs, state.lang);
     const isResetReady = d.expiredPendingConfirm;
     const widthPct = isResetReady ? 100 : (d.percent !== null ? d.percent : d.status === 'disabled' ? 0 : 100);
+    const hasRampColor = !isResetReady && d.percent !== null;
+    const rampColor = hasRampColor ? ratioToRampColor(d.percent / 100) : null;
+    const isExhausted = hasRampColor && d.percent === 0;
     const pendingSuffix = state.lang === 'zh' ? ' · 待确认' : ' · Pending';
     const rightVal =
       d.percent !== null
@@ -125,19 +152,26 @@ export function createDashboardController(rootEl, adapter) {
       ? `${msg('observedPrefix')}${d.observedAgoText} (${d.sourceLabel}${deviceSuffix})`
       : msg('neverObserved');
 
-    const pipsHtml = isResetReady ? '' : renderResetPips(windowType, d.remainingMs, d.color);
+    const pipsHtml = isResetReady ? '' : renderResetPips(windowType, d.remainingMs);
     const leftSubHtml = isResetReady
       ? `<span class="qd-reset-alert">${esc(msg('resetAlertPrefix'))}${d.resetTimeText !== '—' ? ` (${esc(d.resetTimeText)})` : ''}</span>`
       : `<span class="qd-reset-wrap">${pipsHtml}<span>${esc(d.countdownText)}${d.resetTimeText !== '—' ? ` (${esc(d.resetTimeText)})` : ''}</span></span>`;
+
+    const valStyle = isResetReady
+      ? ''
+      : `style="color: ${rampColor || `var(--qd-${d.color})`}"`;
+    const fillStyle = rampColor
+      ? `width: ${widthPct}%; background: ${rampColor}`
+      : `width: ${widthPct}%`;
 
     return `
       <div class="qd-bucket">
         <div class="qd-bucket-top">
           <span class="qd-bucket-label">${esc(label)}</span>
-          <span class="qd-bucket-val ${isResetReady ? 'qd-reset-val' : ''}" ${isResetReady ? '' : `style="color: var(--qd-${d.color})"`}>${esc(rightVal)}</span>
+          <span class="qd-bucket-val ${isResetReady ? 'qd-reset-val' : ''}" ${valStyle}>${esc(rightVal)}</span>
         </div>
-        <div class="qd-bar-track" title="${esc(d.statusBadge)}">
-          <div class="${isResetReady ? 'qd-bar-fill qd-bar-reset-ready' : barClass(d.color)}" style="width: ${widthPct}%"></div>
+        <div class="qd-bar-track${isExhausted ? ' qd-bar-track-empty' : ''}" title="${esc(d.statusBadge)}">
+          <div class="${isResetReady ? 'qd-bar-fill qd-bar-reset-ready' : barClass(d.color)}" style="${fillStyle}"></div>
         </div>
         <div class="qd-bucket-sub">
           ${leftSubHtml}
