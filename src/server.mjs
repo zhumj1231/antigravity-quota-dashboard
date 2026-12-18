@@ -82,12 +82,35 @@ const HTML_PATH =
 const COLLECTOR_PATH =
   cliArgs.collectorPath || path.join(PLUGIN_ROOT, 'scripts', 'collector.cjs');
 
+function getUiPrefsPath(dataDir) {
+  return path.join(dataDir, 'ui-prefs.json');
+}
+
+function readUiPrefs(dataDir) {
+  try {
+    const raw = fs.readFileSync(getUiPrefsPath(dataDir), 'utf8');
+    const parsed = JSON.parse(raw);
+    const uiLang = parsed?.uiLang === 'en' || parsed?.uiLang === 'zh' ? parsed.uiLang : null;
+    return { uiLang };
+  } catch {
+    return { uiLang: null };
+  }
+}
+
+function writeUiPrefs(dataDir, patch) {
+  fs.mkdirSync(dataDir, { recursive: true });
+  const next = { ...readUiPrefs(dataDir), ...patch };
+  fs.writeFileSync(getUiPrefsPath(dataDir), JSON.stringify(next, null, 2), 'utf8');
+  return next;
+}
+
 function buildStatePayload(extra = {}) {
   const pulled = extra.store
     ? { store: extra.store, syncSummary: pullFromSyncDir(DATA_DIR, extra.store).syncSummary }
     : pullFromSyncDir(DATA_DIR);
   const statusLineInfo = inspectStatusLineConfig(getCliSettingsPath());
   const syncConfig = readSyncConfig(DATA_DIR);
+  const uiPrefs = readUiPrefs(DATA_DIR);
   return {
     store: pulled.store,
     statusLineInfo,
@@ -96,6 +119,7 @@ function buildStatePayload(extra = {}) {
     suggestedOneDriveDir: detectSuggestedOneDriveDir(),
     storePath: getStorePath(DATA_DIR),
     collectorPath: COLLECTOR_PATH,
+    uiLang: uiPrefs.uiLang,
     serverTime: new Date().toISOString(),
     ...extra,
   };
@@ -522,6 +546,27 @@ registerAppTool(
       return wrapAppResult(msg, payload);
     }
     return wrapAppResult('已读取多机同步配置。', buildStatePayload());
+  },
+);
+
+registerAppTool(
+  server,
+  'set_ui_lang',
+  {
+    title: 'Set UI Language Preference',
+    description: 'Persist the manual UI language override (en or zh) locally for Quota Dashboard.',
+    inputSchema: z.object({
+      lang: z.enum(['en', 'zh']),
+    }),
+    _meta: {
+      ui: {
+        visibility: ['app'],
+      },
+    },
+  },
+  async ({ lang }) => {
+    writeUiPrefs(DATA_DIR, { uiLang: lang });
+    return wrapAppResult(`UI language preference saved: ${lang}`, buildStatePayload());
   },
 );
 

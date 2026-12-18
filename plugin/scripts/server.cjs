@@ -37744,10 +37744,30 @@ var PLUGIN_ROOT = process.env.PLUGIN_ROOT || import_node_path2.default.resolve(i
 var DATA_DIR = resolveDataDir(cliArgs.dataDir);
 var HTML_PATH = process.env.QUOTA_DASHBOARD_HTML || cliArgs.htmlPath || import_node_path2.default.join(PLUGIN_ROOT, "ui", "app.html");
 var COLLECTOR_PATH = cliArgs.collectorPath || import_node_path2.default.join(PLUGIN_ROOT, "scripts", "collector.cjs");
+function getUiPrefsPath(dataDir) {
+  return import_node_path2.default.join(dataDir, "ui-prefs.json");
+}
+function readUiPrefs(dataDir) {
+  try {
+    const raw = import_node_fs2.default.readFileSync(getUiPrefsPath(dataDir), "utf8");
+    const parsed = JSON.parse(raw);
+    const uiLang = parsed?.uiLang === "en" || parsed?.uiLang === "zh" ? parsed.uiLang : null;
+    return { uiLang };
+  } catch {
+    return { uiLang: null };
+  }
+}
+function writeUiPrefs(dataDir, patch) {
+  import_node_fs2.default.mkdirSync(dataDir, { recursive: true });
+  const next = { ...readUiPrefs(dataDir), ...patch };
+  import_node_fs2.default.writeFileSync(getUiPrefsPath(dataDir), JSON.stringify(next, null, 2), "utf8");
+  return next;
+}
 function buildStatePayload(extra = {}) {
   const pulled = extra.store ? { store: extra.store, syncSummary: pullFromSyncDir(DATA_DIR, extra.store).syncSummary } : pullFromSyncDir(DATA_DIR);
   const statusLineInfo = inspectStatusLineConfig(getCliSettingsPath());
   const syncConfig = readSyncConfig(DATA_DIR);
+  const uiPrefs = readUiPrefs(DATA_DIR);
   return {
     store: pulled.store,
     statusLineInfo,
@@ -37756,6 +37776,7 @@ function buildStatePayload(extra = {}) {
     suggestedOneDriveDir: detectSuggestedOneDriveDir(),
     storePath: getStorePath(DATA_DIR),
     collectorPath: COLLECTOR_PATH,
+    uiLang: uiPrefs.uiLang,
     serverTime: (/* @__PURE__ */ new Date()).toISOString(),
     ...extra
   };
@@ -38147,6 +38168,26 @@ j(
       return wrapAppResult(msg, payload);
     }
     return wrapAppResult("\u5DF2\u8BFB\u53D6\u591A\u673A\u540C\u6B65\u914D\u7F6E\u3002", buildStatePayload());
+  }
+);
+j(
+  server,
+  "set_ui_lang",
+  {
+    title: "Set UI Language Preference",
+    description: "Persist the manual UI language override (en or zh) locally for Quota Dashboard.",
+    inputSchema: external_exports.object({
+      lang: external_exports.enum(["en", "zh"])
+    }),
+    _meta: {
+      ui: {
+        visibility: ["app"]
+      }
+    }
+  },
+  async ({ lang }) => {
+    writeUiPrefs(DATA_DIR, { uiLang: lang });
+    return wrapAppResult(`UI language preference saved: ${lang}`, buildStatePayload());
   }
 );
 async function main() {

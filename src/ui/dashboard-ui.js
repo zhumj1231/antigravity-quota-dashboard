@@ -825,6 +825,10 @@ export function createDashboardController(rootEl, adapter) {
     if (payload.suggestedOneDriveDir !== undefined) state.suggestedOneDriveDir = payload.suggestedOneDriveDir;
     if (payload.storePath !== undefined) state.storePath = payload.storePath;
     if (payload.collectorPath !== undefined) state.collectorPath = payload.collectorPath;
+    if (!state.manualLangOverride && (payload.uiLang === 'en' || payload.uiLang === 'zh')) {
+      state.lang = payload.uiLang;
+      document.documentElement.lang = payload.uiLang === 'zh' ? 'zh-CN' : 'en';
+    }
   }
 
   function startTicker() {

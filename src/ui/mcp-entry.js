@@ -13,7 +13,7 @@ const app = new App({ name: 'Quota Dashboard', version: '1.0.0' }, {});
 async function callServer(name, args = {}) {
   const res = await app.callServerTool({ name, arguments: args });
   if (res?.isError) {
-    const msg = res?.content?.map((c) => c.text).filter(Boolean).join('\n') || '工具调用失败';
+    const msg = res?.content?.map((c) => c.text).filter(Boolean).join('\n') || 'Tool call failed';
     throw new Error(msg);
   }
   return res?.structuredContent || null;
@@ -28,6 +28,9 @@ const controller = createDashboardController(rootEl, {
   importSnapshotJson: (args) => callServer('import_snapshot_json', args),
   manageStatusLine: (action) => callServer('manage_statusline_collector', { action }),
   configureSyncFolder: (args) => callServer('configure_sync_folder', args),
+  onToggleLang: (lang) => {
+    callServer('set_ui_lang', { lang }).catch(() => {});
+  },
 });
 
 let receivedInitialResult = false;
@@ -41,9 +44,10 @@ function syncHostContext(ctx) {
   if (ctx.styles?.variables) {
     applyHostStyleVariables(ctx.styles.variables);
   }
-  if (ctx.locale) {
-    controller.setLocale(ctx.locale);
-  }
+  // Do NOT follow ctx.locale here: Antigravity Desktop's UI is English while
+  // Electron's hostContext.locale forwards the OS locale (e.g. zh-CN on Chinese
+  // Windows), which would mismatch the host UI. Default to 'en' to match AGY
+  // Desktop and persist any explicit manual EN/中文 toggle on the server.
 }
 
 // Register handlers BEFORE connect() so no notification is missed
@@ -81,7 +85,7 @@ async function boot() {
           controller.render();
         }
       } catch (err) {
-        controller.setNotice('err', `初始化读取失败：${err?.message || err}`);
+        controller.setNotice('err', `Failed to load initial state: ${err?.message || err}`);
         controller.render();
       }
     }
@@ -89,6 +93,6 @@ async function boot() {
 }
 
 boot().catch((err) => {
-  controller.setNotice('err', `MCP App 连接失败：${err?.message || err}`);
+  controller.setNotice('err', `Failed to connect MCP App: ${err?.message || err}`);
   controller.render();
 });
