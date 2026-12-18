@@ -350,7 +350,7 @@ export function createDashboardController(rootEl, adapter) {
     }
 
     if (m.kind === 'export') {
-      const sanitized = structuredClone(store);
+      const sanitized = JSON.parse(JSON.stringify(store));
       if (m.maskEmails) {
         sanitized.accounts = sanitized.accounts.map((a) => ({
           ...a,

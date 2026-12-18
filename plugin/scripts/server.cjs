@@ -36674,6 +36674,9 @@ function G(B, Q, F, V, q) {
 }
 
 // src/core/quota-model.mjs
+function deepClone(value) {
+  return typeof globalThis.structuredClone === "function" ? globalThis.structuredClone(value) : JSON.parse(JSON.stringify(value));
+}
 var CANONICAL_BUCKETS = [
   { id: "gemini_5h", label: "Gemini 5h", shortLabel: "Gemini 5h", window: "5h" },
   { id: "gemini_weekly", label: "Gemini Weekly", shortLabel: "Gemini \u5468", window: "weekly" },
@@ -36875,7 +36878,7 @@ function createEmptyAccount({ id, alias = null, email: email3 = null, planTier =
   };
 }
 function mergeObservationIntoStore(store, observation) {
-  const next = structuredClone(store && Array.isArray(store.accounts) ? store : createInitialStore());
+  const next = deepClone(store && Array.isArray(store.accounts) ? store : createInitialStore());
   const normEmail = observation.email ? observation.email.trim().toLowerCase() : null;
   let target = null;
   if (normEmail) {
@@ -36949,7 +36952,7 @@ function mergeObservationIntoStore(store, observation) {
   return { store: next, account: target, updatedCount };
 }
 function applyManualQuotaPatch(store, accountId, bucketsPatch, nowMs = Date.now()) {
-  const next = structuredClone(store && Array.isArray(store.accounts) ? store : createInitialStore());
+  const next = deepClone(store && Array.isArray(store.accounts) ? store : createInitialStore());
   const target = next.accounts.find((a) => a.id === accountId);
   if (!target) {
     throw new Error(`\u672A\u627E\u5230\u76EE\u6807\u8D26\u53F7 ${accountId}`);
@@ -37010,7 +37013,7 @@ function applyManualQuotaPatch(store, accountId, bucketsPatch, nowMs = Date.now(
 }
 function importAnySnapshotIntoStore(store, parsed, targetAccountId = null, nowIso = (/* @__PURE__ */ new Date()).toISOString()) {
   if (parsed && typeof parsed === "object" && Array.isArray(parsed.accounts)) {
-    let current = structuredClone(store && Array.isArray(store.accounts) ? store : createInitialStore());
+    let current = deepClone(store && Array.isArray(store.accounts) ? store : createInitialStore());
     let importedAccounts = 0;
     for (const acct of parsed.accounts) {
       if (!acct || typeof acct !== "object") continue;
@@ -37054,7 +37057,7 @@ function isMaskedEmail(email3) {
   return typeof email3 === "string" && email3.includes("*");
 }
 function mergeDeviceSnapshotIntoStore(localStore, remoteSnapshot, emailHashFn = null) {
-  const next = structuredClone(
+  const next = deepClone(
     localStore && Array.isArray(localStore.accounts) ? localStore : createInitialStore()
   );
   if (!remoteSnapshot || typeof remoteSnapshot !== "object" || !Array.isArray(remoteSnapshot.accounts)) {

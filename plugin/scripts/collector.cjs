@@ -32,6 +32,9 @@ var import_node_os = __toESM(require("node:os"), 1);
 var import_node_path = __toESM(require("node:path"), 1);
 
 // src/core/quota-model.mjs
+function deepClone(value) {
+  return typeof globalThis.structuredClone === "function" ? globalThis.structuredClone(value) : JSON.parse(JSON.stringify(value));
+}
 function maskEmail(email) {
   if (!email || typeof email !== "string") return "\u672A\u7ED1\u5B9A\u90AE\u7BB1";
   const trimmed = email.trim();
@@ -209,7 +212,7 @@ function createEmptyAccount({ id, alias = null, email = null, planTier = null, r
   };
 }
 function mergeObservationIntoStore(store, observation) {
-  const next = structuredClone(store && Array.isArray(store.accounts) ? store : createInitialStore());
+  const next = deepClone(store && Array.isArray(store.accounts) ? store : createInitialStore());
   const normEmail = observation.email ? observation.email.trim().toLowerCase() : null;
   let target = null;
   if (normEmail) {

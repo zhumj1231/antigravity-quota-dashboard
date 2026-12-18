@@ -4,6 +4,12 @@
  * MCP App UI, and standalone GitHub Pages static web app).
  */
 
+function deepClone(value) {
+  return typeof globalThis.structuredClone === 'function'
+    ? globalThis.structuredClone(value)
+    : JSON.parse(JSON.stringify(value));
+}
+
 export const CANONICAL_BUCKETS = [
   { id: 'gemini_5h', label: 'Gemini 5h', shortLabel: 'Gemini 5h', window: '5h' },
   { id: 'gemini_weekly', label: 'Gemini Weekly', shortLabel: 'Gemini 周', window: 'weekly' },
@@ -276,7 +282,7 @@ export function createEmptyAccount({ id, alias = null, email = null, planTier = 
  * missing buckets (partial updates keep independent observedAt per bucket).
  */
 export function mergeObservationIntoStore(store, observation) {
-  const next = structuredClone(store && Array.isArray(store.accounts) ? store : createInitialStore());
+  const next = deepClone(store && Array.isArray(store.accounts) ? store : createInitialStore());
   const normEmail = observation.email ? observation.email.trim().toLowerCase() : null;
 
   let target = null;
@@ -365,7 +371,7 @@ export function mergeObservationIntoStore(store, observation) {
  * Apply manual bucket edits to a specific account in a store (shared by MCP server and static web UI).
  */
 export function applyManualQuotaPatch(store, accountId, bucketsPatch, nowMs = Date.now()) {
-  const next = structuredClone(store && Array.isArray(store.accounts) ? store : createInitialStore());
+  const next = deepClone(store && Array.isArray(store.accounts) ? store : createInitialStore());
   const target = next.accounts.find((a) => a.id === accountId);
   if (!target) {
     throw new Error(`未找到目标账号 ${accountId}`);
@@ -442,7 +448,7 @@ export function applyManualQuotaPatch(store, accountId, bucketsPatch, nowMs = Da
  */
 export function importAnySnapshotIntoStore(store, parsed, targetAccountId = null, nowIso = new Date().toISOString()) {
   if (parsed && typeof parsed === 'object' && Array.isArray(parsed.accounts)) {
-    let current = structuredClone(store && Array.isArray(store.accounts) ? store : createInitialStore());
+    let current = deepClone(store && Array.isArray(store.accounts) ? store : createInitialStore());
     let importedAccounts = 0;
     for (const acct of parsed.accounts) {
       if (!acct || typeof acct !== 'object') continue;
@@ -494,7 +500,7 @@ function isMaskedEmail(email) {
  * newest per-bucket observedAt timestamp (conflict-free multi-PC sync).
  */
 export function mergeDeviceSnapshotIntoStore(localStore, remoteSnapshot, emailHashFn = null) {
-  const next = structuredClone(
+  const next = deepClone(
     localStore && Array.isArray(localStore.accounts) ? localStore : createInitialStore(),
   );
   if (!remoteSnapshot || typeof remoteSnapshot !== 'object' || !Array.isArray(remoteSnapshot.accounts)) {

@@ -293,7 +293,7 @@ container holding the app. Specify either width or maxWidth, and either height o
             </form>
           </div>
         </div>
-      `}if(g.kind==="export"){let y=structuredClone($);g.maskEmails&&(y.accounts=y.accounts.map(k=>({...k,email:k.email?Ku(k.email):null})));let z=JSON.stringify(y,null,2);return`
+      `}if(g.kind==="export"){let y=JSON.parse(JSON.stringify($));g.maskEmails&&(y.accounts=y.accounts.map(k=>({...k,email:k.email?Ku(k.email):null})));let z=JSON.stringify(y,null,2);return`
         <div class="qd-modal-backdrop" data-action="close-modal">
           <div class="qd-modal">
             <div class="qd-modal-head">
